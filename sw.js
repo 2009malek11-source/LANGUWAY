@@ -1,5 +1,5 @@
 /* LANGUWAY MAIN service worker. Caches only same-origin GET files of this site; never touches other origins (accounts, Supabase, learning sites). */
-const CACHE='lw-main-0efbac7019';
+const CACHE='lw-main-ea25fb9a10';
 const FILES=["./404.html", "./about.html", "./account.html", "./admin.html", "./apple-touch-icon.png", "./auth.html", "./favicon.png", "./help.html", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png", "./index.html", "./learn.html", "./logo-full.png", "./logo-mark.png", "./lw-admin.js", "./lw-ai.js", "./lw-config.js", "./lw-home.js", "./lw-i18n.js", "./lw-id.js", "./lw-pages.js", "./lw-settings.js", "./lw-theme.js", "./lw-ui.js", "./lw.css", "./manifest.webmanifest", "./privacy.html", "./qr.js", "./settings.html", "./stars.svg", "./terms.html", "./tools.html", "./translate.html", "./"];
 
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()));});

@@ -1,3 +1,5 @@
+/* /admin (without .html) -> admin.html, so that <site>/admin opens the control center */
+try { if (/\/admin\/?$/.test(location.pathname)) location.replace(location.pathname.replace(/\/admin\/?$/, '/admin.html') + location.search); } catch (e) { /* ignore */ }
 /* Applies saved theme + display settings before first paint (no flash). Default: light, blue accent, gold buttons, full motion.
    Exposes LW_APPLY() (re-apply) and LW_COLORS() (site colour helpers, also used for the QR code). Settings live only in this browser (localStorage "lw.settings"). */
 (function () {
