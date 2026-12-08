@@ -10,15 +10,25 @@
   function auth() {
     offNotice('id-off');
     var forms = { login: $('f-login'), signup: $('f-signup'), forgot: $('f-forgot'), reset: $('f-reset') };
-    function show(name) {
+    var show = function (name) {
       Object.keys(forms).forEach(function (k) { forms[k].hidden = k !== name; });
       [].forEach.call(document.querySelectorAll('.tab'), function (t) { t.setAttribute('aria-selected', t.getAttribute('data-tab') === name ? 'true' : 'false'); });
       var tabs = $('auth-tabs'); if (tabs) tabs.hidden = (name === 'reset');
-    }
+    };
     [].forEach.call(document.querySelectorAll('.tab'), function (t) { t.addEventListener('click', function () { show(t.getAttribute('data-tab')); }); });
     var fl = $('go-forgot'); if (fl) fl.addEventListener('click', function () { show('forgot'); });
     if (!LWID.enabled) [].forEach.call(document.querySelectorAll('form button[type=submit]'), function (b) { b.disabled = true; });
 
+    var gb = $('g-box'), gm = $('g-msg');
+    if (gb && LWID.google.available()) {
+      gb.hidden = false;
+      $('b-google').addEventListener('click', function () { say(gm, '', 'msg.wait'); LWID.google.start().catch(function (er) { say(gm, 'err', errKey(er)); }); });
+    }
+    var origShow = show; show = function (n) { origShow(n); if (gb) gb.style.display = (n === 'forgot' || n === 'reset') ? 'none' : ''; };
+    LWID.google.finish().then(function (res) {
+      if (res === 'signin' || res === 'link') { window.location.replace('account.html'); return; }
+      if (res === 'fail') say(gm, 'err', 'err.google_fail');
+    });
     var kind = LWID.consumeHash();
     if (kind === 'recovery') { show('reset'); }
     else if (kind) { window.location.replace('account.html'); return; }
@@ -63,6 +73,7 @@
   /* ================= ACCOUNT ================= */
   function account() {
     offNotice('id-off');
+    LWID.google.finish().then(function (res) { if (res === 'link') say($('g-msg2'), 'ok', 'msg.google_linked'); else if (res === 'fail') say($('g-msg2'), 'err', 'err.google_fail'); });
     var out = $('acc-out'), main = $('acc-main');
     if (!LWID.signedIn()) { out.hidden = false; main.hidden = true; return; }
     out.hidden = true; main.hidden = false;
@@ -89,11 +100,39 @@
           LW.el('a', { class: 'btn sm', href: LW_CONFIG.sites[k], 'data-go': k, text: LW.t('btn.open') })]));
       });
     }
+    function methods() {
+      if (!LWID.enabled) return;
+      LWID.me().then(function (u) {
+        var g = u.identities.some(function (i) { return i.provider === 'google'; });
+        var st = $('g-state'); st.setAttribute('data-i18n', g ? 'acc.google.on' : 'acc.google.off'); st.textContent = LW.t(g ? 'acc.google.on' : 'acc.google.off');
+        $('g-row').hidden = !LWID.google.available() && !g;
+        $('b-glink').hidden = g || !LWID.google.available(); $('b-gunlink').hidden = !g;
+        if (u.email) $('acc-email').textContent = u.email;
+      }, function () { /* keep defaults */ });
+    }
+    $('b-glink').addEventListener('click', function () { var m = $('g-msg2'); LWID.google.link().catch(function (er) { say(m, 'err', errKey(er)); }); });
+    $('b-gunlink').addEventListener('click', function () {
+      var m = $('g-msg2');
+      LWID.unlinkGoogle().then(function () { say(m, 'ok', 'msg.google_unlinked'); methods(); }, function (er) { say(m, 'err', errKey(er)); });
+    });
+    $('f-email').addEventListener('submit', function (e) {
+      e.preventDefault(); var m = $('f-email').querySelector('.msg'), em = $('e-new').value.trim();
+      if (!LWID.enabled) return say(m, 'err', 'err.not_connected');
+      if (!LWID.emailOk(em)) return say(m, 'err', 'err.bad_email');
+      LWID.setEmail(em).then(function () { say(m, 'ok', 'msg.email_change_sent'); }, function (er) { say(m, 'err', errKey(er)); });
+    });
+    $('f-pw').addEventListener('submit', function (e) {
+      e.preventDefault(); var m = $('f-pw').querySelector('.msg'), pw = $('n-pass').value, pw2 = $('n-pass2').value;
+      if (!LWID.enabled) return say(m, 'err', 'err.not_connected');
+      var pi = LWID.passwordIssue(pw); if (pi) return say(m, 'err', 'err.' + pi);
+      if (pw !== pw2) return say(m, 'err', 'err.pw_mismatch');
+      LWID.setPassword(pw).then(function () { $('n-pass').value = ''; $('n-pass2').value = ''; say(m, 'ok', 'msg.pw_changed'); methods(); }, function (er) { say(m, 'err', errKey(er)); });
+    });
     $('f-profile').addEventListener('submit', function (e) {
       e.preventDefault(); var m = $('f-profile').querySelector('.msg');
       if (!LWID.enabled) return say(m, 'err', 'err.not_connected');
       LWID.rpc('profile_put', { p_name: $('p-name').value, p_ui: $('p-ui').value, p_explain: $('p-explain').value, p_age: $('p-age').value })
-        .then(function () { LW.setLang($('p-ui').value); say(m, 'ok', 'msg.saved'); }, function (er) { say(m, 'err', errKey(er)); });
+        .then(function () { return LWID.setName($('p-name').value).catch(function () {}); }).then(function () { LW.setLang($('p-ui').value); say(m, 'ok', 'msg.saved'); }, function (er) { say(m, 'err', errKey(er)); });
     });
     $('b-export').addEventListener('click', function () {
       var m = $('data-msg'); if (!LWID.enabled) return say(m, 'err', 'err.not_connected');
@@ -115,7 +154,7 @@
     });
     $('b-logout').addEventListener('click', function () { LWID.logout().then(function () { window.location.replace('index.html'); }); });
     $('b-consent').addEventListener('click', function () { LW.resetConsent(); });
-    load();
+    load(); methods();
   }
 
   document.addEventListener('DOMContentLoaded', function () {

@@ -11,7 +11,7 @@
     function p(v) { return ('0' + Math.round((v + m) * 255).toString(16)).slice(-2); } return '#' + p(r) + p(g) + p(b); }
   /* returns { a, b } two accent colours (second = hue shifted) with lightness limited so text stays readable; dark=true lightens, otherwise darkens */
   window.LW_COLORS = function (hex, dark, maxL) {
-    if (!/^#[0-9a-fA-F]{6}$/.test(hex || '')) hex = '#2347d6';
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex || '')) hex = '#1368d8';
     var v = h2(hex), l = dark ? Math.max(v[2], 0.62) : Math.min(v[2], maxL || 0.42), s = Math.max(v[1], 0.35);
     return { a: x2(v[0], s, l), b: x2((v[0] + 38) % 360, s, l) };
   };
@@ -25,7 +25,7 @@
     D.setAttribute('data-round', en(S.round, ['sharp', 'md', 'full'], 'md'));
     D.setAttribute('data-cta', en(S.cta, ['gold', 'accent'], 'gold'));
     ['glass', 'fxHero', 'fxReveal', 'fxHover', 'fxPill'].forEach(function (k) { D.setAttribute('data-' + k.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }), S[k] === false ? 'off' : 'on'); });
-    var custom = typeof S.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(S.accent) && S.accent.toLowerCase() !== '#2347d6';
+    var custom = typeof S.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(S.accent) && S.accent.toLowerCase() !== '#1368d8';
     if (custom) { var c = window.LW_COLORS(S.accent, th === 'dark'); D.style.setProperty('--blue', c.a); D.style.setProperty('--brand-grad', 'linear-gradient(90deg,' + c.a + ',' + c.b + ')'); }
     else { D.style.removeProperty('--blue'); D.style.removeProperty('--brand-grad'); }
   };

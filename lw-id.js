@@ -3,7 +3,7 @@
    Inert until lw-config.js holds real values. Only the public anon key is ever used here. */
 (function () {
   'use strict';
-  var cfg = Object.assign({ enabled: false, url: '', anonKey: '' }, window.LW_CONFIG || {});
+  var cfg = Object.assign({ enabled: false, url: '', anonKey: '', google: false }, window.LW_CONFIG || {});
   var valid = !!cfg.enabled && /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(cfg.url) && String(cfg.anonKey).length > 20;
   var SK = 'lg.central.sess';
   function ls(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
@@ -56,7 +56,60 @@
   function emailOk(e) { return /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(String(e || '')); }
   function redirect() { return encodeURIComponent(location.origin + location.pathname.replace(/[^/]*$/, '') + 'auth.html'); }
 
+
+  /* ---------- Google (PKCE; Client Secret lives ONLY in the Supabase dashboard, never here) ---------- */
+  var PK = 'lw.pkce';
+  function b64u(buf) { var b = '', a = new Uint8Array(buf); for (var i = 0; i < a.length; i++) b += String.fromCharCode(a[i]); return btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function pkce() {
+    var v = b64u(crypto.getRandomValues(new Uint8Array(48)));
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)).then(function (h) { return { v: v, c: b64u(h) }; });
+  }
+  function backUrl(page) { return encodeURIComponent(location.origin + location.pathname.replace(/[^/]*$/, '') + page); }
+  function googleOn() { return valid && cfg.google === true && !!window.crypto && !!crypto.subtle; }
+  function userInfo(u) {
+    u = u || {}; var md = u.user_metadata || {};
+    return { email: u.email || '', name: md.name || md.full_name || '', identities: (u.identities || []).map(function (i) { return { id: i.identity_id || i.id, provider: i.provider }; }) };
+  }
+  function pwIdentity(u) { return (u.identities || []).some(function (i) { return i.provider === 'email'; }); }
+  var G = {
+    available: googleOn,
+    /* sign up / sign in with Google (Supabase creates the account on first use; identities with the same verified e-mail are the provider's own automatic linking) */
+    start: function () {
+      if (!googleOn()) return Promise.reject(err('google_off'));
+      return pkce().then(function (k) {
+        try { sessionStorage.setItem(PK, JSON.stringify({ v: k.v, m: 'signin' })); } catch (e) { throw err('google_fail'); }
+        location.assign(cfg.url + '/auth/v1/authorize?provider=google&redirect_to=' + backUrl('auth.html') + '&code_challenge=' + k.c + '&code_challenge_method=s256');
+      });
+    },
+    /* link Google to the account that is signed in now */
+    link: function () {
+      if (!googleOn()) return Promise.reject(err('google_off'));
+      return Promise.all([pkce(), fresh()]).then(function (a) {
+        var k = a[0], s = a[1];
+        try { sessionStorage.setItem(PK, JSON.stringify({ v: k.v, m: 'link' })); } catch (e) { throw err('google_fail'); }
+        return call('/auth/v1/user/identities/authorize?provider=google&skip_http_redirect=true&redirect_to=' + backUrl('account.html') + '&code_challenge=' + k.c + '&code_challenge_method=s256', { method: 'GET' }, s.access);
+      }).then(function (r) {
+        if (!r.ok || !r.json || !/^https:\/\//.test(r.json.url || '')) throw err('google_fail');
+        location.assign(r.json.url);
+      });
+    },
+    /* call on the page Google returns to; returns 'signin' | 'link' | '' | 'fail' */
+    finish: function () {
+      var q = new URLSearchParams(location.search), code = q.get('code'), bad = q.get('error') || q.get('error_description');
+      var h = new URLSearchParams(location.hash.replace(/^#/, '')); if (!bad) bad = h.get('error') || h.get('error_description');
+      if (!code && !bad) return Promise.resolve('');
+      try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ }
+      var st = null; try { st = JSON.parse(sessionStorage.getItem(PK) || 'null'); sessionStorage.removeItem(PK); } catch (e) { /* ignore */ }
+      if (bad || !code || !st || !st.v) return Promise.resolve('fail');
+      return call('/auth/v1/token?grant_type=pkce', { body: { auth_code: code, code_verifier: st.v } }).then(function (r) {
+        if (!r.ok || !r.json || !r.json.access_token) return 'fail';
+        setSess(r.json); return st.m;
+      }, function () { return 'fail'; });
+    }
+  };
+
   var ID = window.LWID = {
+    google: G,
     enabled: valid, cfg: cfg, passwordIssue: passwordIssue, emailOk: emailOk,
     signedIn: function () { return !!sess(); },
     session: sess,
@@ -79,6 +132,31 @@
     setPassword: function (pass) {
       return fresh().then(function (s) { return call('/auth/v1/user', { method: 'PUT', body: { password: pass } }, s.access); })
         .then(function (r) { if (!r.ok) throw authErr(r); return true; });
+    },
+
+    /* account details: who am I, which sign-in methods exist */
+    me: function () {
+      return fresh().then(function (s) { return call('/auth/v1/user', { method: 'GET' }, s.access); }).then(function (r) {
+        if (!r.ok || !r.json) throw authErr(r);
+        var u = userInfo(r.json); u.hasPassword = pwIdentity(r.json); return u;
+      });
+    },
+    setName: function (name) {
+      return fresh().then(function (s) { return call('/auth/v1/user', { method: 'PUT', body: { data: { name: String(name || '').slice(0, 60) } } }, s.access).then(function (r) { if (!r.ok) throw authErr(r); setSess({ access_token: s.access, refresh_token: s.refresh, expires_in: Math.max(60, Math.round((s.exp - Date.now()) / 1000)) }, s.email, String(name || '').slice(0, 60)); return true; }); });
+    },
+    /* Supabase sends a confirmation link to the new address; nothing changes until it is opened */
+    setEmail: function (email) {
+      return fresh().then(function (s) { return call('/auth/v1/user?redirect_to=' + redirect(), { method: 'PUT', body: { email: email } }, s.access); }).then(function (r) { if (!r.ok) throw authErr(r); return true; });
+    },
+    unlinkGoogle: function () {
+      return fresh().then(function (s) {
+        return call('/auth/v1/user', { method: 'GET' }, s.access).then(function (r) {
+          if (!r.ok || !r.json) throw authErr(r);
+          var ids = r.json.identities || [], g = ids.filter(function (i) { return i.provider === 'google'; })[0];
+          if (!g) return true; if (ids.length < 2) throw err('last_identity');
+          return call('/auth/v1/user/identities/' + encodeURIComponent(g.identity_id || g.id), { method: 'DELETE' }, s.access).then(function (d) { if (!d.ok) throw authErr(d); return true; });
+        });
+      });
     },
     logout: function () {
       var s = sess(); lsd(SK);

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); }, K = 'lw.settings';
-  var DEF = { accent: '#2347d6', cta: 'gold', motion: 'full', glass: true, fxHero: true, fxReveal: true, fxHover: true, fxPill: true, fs: 'md', round: 'md', qrStyle: 'rounded', qrLogo: true, qrColor: 'follow', qrCustom: '#1d3fd4', msg: '' };
+  var DEF = { accent: '#1368d8', cta: 'gold', motion: 'full', glass: true, fxHero: true, fxReveal: true, fxHover: true, fxPill: true, fs: 'md', round: 'md', qrStyle: 'rounded', qrLogo: true, qrColor: 'follow', qrCustom: '#1d3fd4', msg: '' };
   var HEX = /^#[0-9a-fA-F]{6}$/;
   function load() {
     var s = {}; try { s = JSON.parse(localStorage.getItem(K) || '{}') || {}; } catch (e) { s = {}; }
@@ -105,6 +105,8 @@
       if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(URLX).then(function () { say(m, 'ok', 'set.sh.copied'); }, fallback); else fallback();
     });
     if (navigator.share) { var nb = $('sh-native'); nb.hidden = false; nb.addEventListener('click', function () { navigator.share({ title: 'LANGUWAY', text: msgText(), url: URLX }).catch(function () { /* cancelled */ }); }); }
+    var so = document.getElementById('set-out');
+    if (so && window.LWID && LWID.signedIn()) { so.hidden = false; so.addEventListener('click', function () { LWID.logout().then(function () { location.replace('index.html'); }); }); }
     links(); radios('qrstyle', 'qrStyle'); radios('qrcolor', 'qrColor'); checks({ 'qr-logo': 'qrLogo' });
     $('qr-custom').value = S.qrCustom; $('qr-custom').addEventListener('input', function () { S.qrCustom = $('qr-custom').value; S.qrColor = 'custom'; [].forEach.call(document.querySelectorAll('input[name="qrcolor"]'), function (r) { r.checked = r.value === 'custom'; }); save(); });
     $('qr-svg').addEventListener('click', function () { if (lastSvg) download('languway-qr.svg', URL.createObjectURL(new Blob([lastSvg], { type: 'image/svg+xml' }))); });
