@@ -2,8 +2,8 @@
    While "enabled" is false nothing is sent anywhere and sign-in is honestly shown as "not connected". */
 window.LW_CONFIG = {
   enabled: false,        /* set to true only when url + anonKey below are the official central project values */
-  url: '',               /* https://<ref>.supabase.co */
-  anonKey: '',           /* public anon / publishable key */
+  url: 'https://vswynduzyaepnapyflfm.supabase.co',               /* https://<ref>.supabase.co */
+  anonKey: 'sb_publishable_cAtfUYyFhQy9uc5BNVxV_Q_P8lz5Pxt',           /* public anon / publishable key */
   google: false,         /* set true ONLY after the Google provider is enabled in Supabase (Client ID + Secret are entered in the dashboard, never here) */
   siteId: 'main',
   supportEmail: 'a.20.09.m.lw@gmail.com',
