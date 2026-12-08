@@ -49,7 +49,7 @@
         var c1 = LW.el('div', { class: 'card wide' }, [LW.el('h3', { 'data-i18n': 'adm.k.signups', text: T('adm.k.signups') })]); c1.appendChild(spark(o.signups_daily || [])); body.appendChild(c1);
         var c2 = LW.el('div', { class: 'card wide' }, [LW.el('h3', { 'data-i18n': 'adm.k.daily30', text: T('adm.k.daily30') })]); c2.appendChild(spark(o.events_daily || [])); body.appendChild(c2);
         var g = LW.el('div', { class: 'grid wide' }); list(g, 'adm.k.bysite', o.by_site || {}); list(g, 'adm.k.top30', o.top_events || []); list(g, 'adm.k.dev30', o.devices || {}); list(g, 'adm.k.uil30', o.ui_langs || {}); body.appendChild(g);
-        users(body); errors(body, 'all'); audit(body);
+        devices(body, 'all'); errGroups(body, 'all'); users(body); audit(body);
       }, fail);
     } else {
       LWID.rpc('admin_site_stats', { p_site: cur, p_days: 14 }).then(function (s) {
@@ -57,12 +57,47 @@
         kpi(k, s.learners, 'adm.k.learners'); kpi(k, s.active_7d, 'adm.k.active'); kpi(k, ev, 'adm.k.events'); kpi(k, s.errors, 'adm.k.errors');
         var c = LW.el('div', { class: 'card wide' }, [LW.el('h3', { 'data-i18n': 'adm.k.daily', text: T('adm.k.daily') })]); c.appendChild(spark(s.daily || [])); body.appendChild(c);
         var g = LW.el('div', { class: 'grid wide' }); list(g, 'adm.k.top', s.top_events || []); list(g, 'adm.k.devices', s.devices || {}); list(g, 'adm.k.uil', s.ui_langs || {}); body.appendChild(g);
-        errors(body, cur);
+        devices(body, cur); errGroups(body, cur); errors(body, cur);
       }, fail);
     }
   }
   function fail(er) { if (er && er.code === 'forbidden') gate('bad', 'adm.forbidden'); else if (er && er.code === 'session') gate('warn', 'adm.signin'); else { var m = $('adm-err'); m.hidden = false; m.textContent = T('err.' + ((er && er.code) || 'server_error')); } }
 
+
+
+  function devices(body, site) {
+    var c = LW.el('div', { class: 'card wide' }, [LW.el('h3', { 'data-i18n': 'adm.dev.h', text: T('adm.dev.h') })]), g = LW.el('div', { class: 'grid' }), box = LW.el('div');
+    c.appendChild(box); body.appendChild(c);
+    LWID.rpc('admin_devices', { p_site: site === 'all' ? null : site, p_days: 7 }).then(function (d) {
+      [['adm.dev.device', d.device], ['adm.dev.os', d.os], ['adm.dev.browser', d.browser], ['adm.dev.screen', d.screen], ['adm.dev.pwa', d.pwa], ['adm.dev.net', d.net], ['adm.dev.ui', d.ui], ['adm.dev.version', d.version], ['adm.dev.hours', d.hours]].forEach(function (x) { list(g, x[0], x[1] || {}); });
+      list(g, 'adm.dev.routes', d.routes || []);
+      box.appendChild(g);
+      var pc = LW.el('div', { class: 'card' }, [LW.el('h3', { 'data-i18n': 'adm.dev.perf', text: T('adm.dev.perf') })]);
+      if (!(d.perf || []).length) pc.appendChild(LW.el('p', { class: 'muted small', text: T('adm.nodata') }));
+      (d.perf || []).forEach(function (r) { pc.appendChild(LW.el('p', { class: 'small', text: r.site + ' · n=' + r.n + ' · ' + r.load + ' / ' + r.ttfb + ' ms' })); });
+      box.appendChild(pc);
+    }, function () { box.appendChild(LW.el('p', { class: 'muted small', text: T('adm.nodata') })); });
+  }
+  function errGroups(body, site) {
+    var c = LW.el('div', { class: 'card wide' }, [LW.el('h3', { 'data-i18n': 'adm.eg.h', text: T('adm.eg.h') })]), msg = LW.el('p', { class: 'msg small', role: 'status' });
+    LWID.rpc('admin_errors_grouped', { p_site: site === 'all' ? null : site, p_days: 7 }).then(function (r) {
+      c.appendChild(LW.el('p', {}, [LW.el('strong', { text: String(r.total) + ' ' }), T('adm.eg.total')]));
+      if (!(r.groups || []).length) { c.appendChild(LW.el('p', { class: 'muted small', text: T('adm.eg.none') })); body.appendChild(c); return; }
+      var dh = LW.el('h4', { 'data-i18n': 'adm.eg.daily', text: T('adm.eg.daily') }); c.appendChild(dh); c.appendChild(spark(r.per_day || []));
+      var lines = ['LANGUWAY error report (7 days): ' + r.total + ' errors'];
+      r.groups.forEach(function (g, i) {
+        var meta = g.site + ' · ' + g.kind + ' · ' + g.n + '×  ' + T('adm.eg.seen') + ': ' + (g.first_seen || '').slice(5, 16).replace('T', ' ') + ' / ' + (g.last_seen || '').slice(5, 16).replace('T', ' ');
+        var env = [(g.browsers || []).join('/'), (g.systems || []).join('/'), (g.routes || []).join('/')].filter(Boolean).join(' · ');
+        c.appendChild(LW.el('div', { class: 'card' }, [LW.el('p', { class: 'small' }, [LW.el('strong', { text: '#' + (i + 1) + ' ' + g.msg })]), LW.el('p', { class: 'muted small', text: meta }), env ? LW.el('p', { class: 'muted small', text: env }) : null, g.stack ? LW.el('p', { class: 'muted small', text: g.stack }) : null]));
+        lines.push('#' + (i + 1) + ' [' + g.site + '/' + g.kind + '] ' + g.n + '× ' + g.msg + (env ? ' | ' + env : '') + (g.stack ? ' | ' + g.stack.replace(/\s+/g, ' ') : ''));
+      });
+      c.appendChild(LW.el('button', { class: 'btn sm', type: 'button', 'data-i18n': 'adm.eg.copy', text: T('adm.eg.copy'), onclick: function () {
+        var t = lines.join('\n'); var done = function () { msg.textContent = T('adm.eg.copied'); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, function () { msg.textContent = t; }); else msg.textContent = t;
+      } }));
+      c.appendChild(msg); body.appendChild(c);
+    }, function () { c.appendChild(LW.el('p', { class: 'muted small', text: T('adm.nodata') })); body.appendChild(c); });
+  }
 
   function sitesTable(body) {
     var c = LW.el('div', { class: 'card wide' }, [LW.el('h3', { 'data-i18n': 'adm.sites', text: T('adm.sites') })]), wrap = LW.el('div', { class: 'tbl-wrap' });
