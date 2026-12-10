@@ -195,7 +195,7 @@
       var b = u.basic;
       box.appendChild(el('p', null, [el('a', { href: '#/users', text: '← كل المستخدمين' })]));
       box.appendChild(card(null, [el('div', { class: 'row' }, [el('div', { class: 'grow' }, [el('h2', { text: (b.name || 'بدون اسم') + (b.is_admin ? ' ★' : '') }), el('span', { class: 'muted', text: b.email || '' })]), b.banned_until && new Date(b.banned_until) > new Date() ? pill('محظور', 'bad') : b.confirmed_at ? pill('نشط', 'ok') : pill('بريد غير مؤكَّد', 'warn'), b.terms_accepted_at ? pill('وافق على الشروط', 'ok') : pill('لم يوافق بعد', 'na')])]));
-      var tabs = [['info', 'المعلومات'], ['devices', 'الأجهزة'], ['conn', 'الاتصال'], ['act', 'النشاط'], ['study', 'الدراسة'], ['prog', 'تطور المستوى']], tb = el('div', { class: 'tabs', role: 'tablist' }), pane = el('div');
+      var tabs = [['info', 'المعلومات'], ['devices', 'الأجهزة'], ['conn', 'الاتصال'], ['act', 'النشاط'], ['study', 'الدراسة'], ['prog', 'تطور المستوى'], ['ctl', 'التحكم']], tb = el('div', { class: 'tabs', role: 'tablist' }), pane = el('div');
       function show(k) { state.tab = k; Array.prototype.forEach.call(tb.children, function (x) { x.setAttribute('aria-selected', String(x.getAttribute('data-k') === k)); }); clear(pane); UT[k](pane, u); }
       tabs.forEach(function (t) { tb.appendChild(el('button', { class: 'tab', type: 'button', role: 'tab', 'data-k': t[0], text: t[1], onclick: function () { show(t[0]); } })); });
       box.appendChild(tb); box.appendChild(pane); show(state.tab || 'info');
@@ -247,6 +247,23 @@
     var ev = u.study_events || [];
     p.appendChild(card('أحداث الدراسة الأخيرة', ev.length ? table(['الوقت', 'الموقع', 'الحدث', 'الدرس', 'النتيجة'], ev.map(function (e) { return [fmtDate(e.at), sname(e.site), e.name === 'lesson_done' ? 'أكمل درساً' : e.name === 'lesson_open' ? 'فتح درساً' : 'اختبار', dash(e.id), e.score == null ? '—' : e.score]; })) : empty('لم تبدأ المواقع بإرسال أحداث الدروس والاختبارات بعد (تحتاج تحديثاً في المواقع). الأرقام أعلاه مأخوذة من التقدّم المحفوظ فعلاً.')));
     p.appendChild(el('p', { class: 'note', text: 'نقاط القوة والضعف تُشتق من البيانات المحفوظة فقط. الموقع الألماني يحفظ قائمة الأخطاء بالتفصيل، أما الإنجليزي والإسباني فيحفظان عددها فقط.' }));
+  };
+  UT.ctl = function (p, u) {
+    var b = u.basic, banned = b.banned_until && new Date(b.banned_until) > new Date(), msg = el('p', { class: 'small', role: 'status' });
+    if (b.is_admin) { p.appendChild(card('التحكم', empty('هذا حساب المدير. لا يمكن حظره أو حذفه من هنا.'))); return; }
+    function act(fn, args, ok, after) { msg.textContent = 'جارٍ التنفيذ…'; rpc(fn, args).then(function () { msg.textContent = ok; if (after) after(); }, function (e) { msg.textContent = e && e.code === 'forbidden' ? 'ليست لديك صلاحية.' : 'تعذّر التنفيذ.'; }); }
+    var ban = el('button', { class: 'btn ' + (banned ? 'ghost' : 'bad'), type: 'button', text: banned ? 'رفع الحظر عن الحساب' : 'حظر الحساب', onclick: function () {
+      if (!banned && !confirm('حظر هذا الحساب؟ لن يستطيع تسجيل الدخول حتى ترفع الحظر. بياناته لا تُحذف.')) return;
+      act('admin_ac_user_ban', { p_user: b.id, p_ban: !banned }, banned ? 'رُفع الحظر.' : 'تم الحظر.', function () { setTimeout(route, 800); }); } });
+    p.appendChild(card('حالة الحساب', [el('p', { class: 'small muted', text: banned ? 'الحساب محظور حالياً.' : 'الحساب غير محظور. الحظر يمنع الدخول فقط ولا يحذف شيئاً.' }), ban]));
+    var sel = el('select', { 'aria-label': 'الموقع' }, ['english', 'german', 'spanish'].map(function (x) { return el('option', { value: x, text: sname(x) }); }));
+    p.appendChild(card('تصفير التقدّم الدراسي', [el('p', { class: 'small muted', text: 'يحذف تقدّم هذا المستخدم في الموقع المختار فقط. لا يمكن التراجع.' }), el('div', { class: 'row' }, [sel, el('button', { class: 'btn bad', type: 'button', text: 'تصفير', onclick: function () {
+      if (!confirm('تصفير تقدّم ' + (b.email || '') + ' في ' + sname(sel.value) + '؟ لا يمكن التراجع.')) return;
+      act('admin_ac_user_reset_site', { p_user: b.id, p_site: sel.value }, 'تم تصفير التقدّم.'); } })])]));
+    p.appendChild(card('حذف الحساب نهائياً', [el('p', { class: 'small muted', text: 'يحذف الحساب وكل بياناته وتقدّمه في كل المواقع. لا يمكن التراجع.' }), el('button', { class: 'btn bad', type: 'button', text: 'حذف الحساب', onclick: function () {
+      var t = prompt('للتأكيد اكتب بريد الحساب بالضبط:\n' + (b.email || '')); if (t == null) return; if (String(t).trim().toLowerCase() !== String(b.email || '').toLowerCase()) { msg.textContent = 'البريد غير مطابق، لم يُحذف شيء.'; return; }
+      act('admin_ac_user_delete', { p_user: b.id }, 'تم حذف الحساب.', function () { setTimeout(function () { location.hash = '#/users'; }, 900); }); } })]));
+    p.appendChild(msg);
   };
   UT.prog = function (p, u) {
     var sn = u.snapshots || [], by = {};
@@ -385,6 +402,26 @@
   ];
   P.settings = function (v) {
     var sbox = el('div'), abox = el('div');
+    var me = el('div'); v.insertBefore(me, v.firstChild);
+    load(me, function () { return ID.me(); }, function (u) {
+      var pm = el('p', { class: 'small', role: 'status' }), em = el('p', { class: 'small', role: 'status' });
+      var p1 = el('input', { type: 'password', autocomplete: 'new-password', dir: 'ltr', 'aria-label': 'كلمة المرور الجديدة' }), p2 = el('input', { type: 'password', autocomplete: 'new-password', dir: 'ltr', 'aria-label': 'تأكيد كلمة المرور' });
+      var pb = el('button', { class: 'btn gold', type: 'button', text: 'تغيير كلمة المرور', onclick: function () {
+        pm.textContent = ''; if (p1.value.length < 12) { pm.textContent = 'كلمة المرور يجب ألا تقل عن 12 حرفاً.'; return; } if (p1.value !== p2.value) { pm.textContent = 'التأكيد لا يطابق.'; return; }
+        pb.disabled = true; ID.setPassword(p1.value).then(function () { pb.disabled = false; p1.value = p2.value = ''; pm.textContent = 'تم تغيير كلمة المرور. استعملها في الدخول القادم.'; }, function (e) { pb.disabled = false; pm.textContent = e && e.code === 'weak_password' ? 'كلمة المرور ضعيفة أو مسرّبة، اختر أقوى.' : e && e.code === 'same_password' ? 'هي نفس كلمة المرور الحالية.' : 'تعذّر التغيير.'; }); } });
+      var ei = el('input', { type: 'email', autocomplete: 'email', dir: 'ltr', 'aria-label': 'البريد الجديد' });
+      var eb = el('button', { class: 'btn ghost', type: 'button', text: 'تغيير البريد (اسم المستخدم)', onclick: function () {
+        em.textContent = ''; if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ei.value)) { em.textContent = 'بريد غير صالح.'; return; }
+        eb.disabled = true; ID.setEmail(ei.value.trim()).then(function () { eb.disabled = false; em.textContent = 'أُرسل رابط تأكيد إلى العنوان الجديد (وربما إلى القديم). لا يتغير البريد حتى تفتح الرابط. الدخول يبقى بالقديم إلى ذلك الحين.'; }, function () { eb.disabled = false; em.textContent = 'تعذّر الإرسال.'; }); } });
+      me.appendChild(card('حساب المدير', [dl([['اسم الدخول (البريد)', u.email]]), el('p', { class: 'note', text: 'يوجد حساب مدير واحد فقط، وقاعدة البيانات تمنع إضافة غيره. يمكنك الدخول به من أكثر من جهاز.' }),
+        el('h3', { text: 'تغيير كلمة المرور' }), el('label', { text: 'كلمة المرور الجديدة (12 حرفاً فأكثر)' }), p1, el('label', { text: 'تأكيد كلمة المرور' }), p2, pb, pm,
+        el('h3', { text: 'تغيير البريد' }), el('label', { text: 'البريد الجديد' }), ei, eb, em]));
+    });
+    var run = el('p', { class: 'small', role: 'status' });
+    function runTask(t, q) { if (!confirm(q)) return; run.textContent = 'جارٍ التنفيذ…'; rpc('admin_ac_run', { p_task: t }).then(function () { run.textContent = 'تم التنفيذ وتسجيله في سجل التدقيق.'; }, function () { run.textContent = 'تعذّر التنفيذ.'; }); }
+    v.appendChild(card('تشغيل يدوي', [el('p', { class: 'small muted', text: 'الجدولة التلقائية تعمل وحدها (تنظيف يومي وفحص كل 10 دقائق). هنا تشغّلها فوراً.' }), el('div', { class: 'row' }, [
+      el('button', { class: 'btn ghost', type: 'button', text: 'فحص المواقع الآن', onclick: function () { runTask('health', 'تشغيل فحص المواقع الآن؟'); } }),
+      el('button', { class: 'btn bad', type: 'button', text: 'تنظيف السجلات الأقدم من 7 أيام الآن', onclick: function () { runTask('purge', 'حذف سجلات المراقبة الأقدم من 7 أيام؟ الحسابات والتقدّم لا يُمسّان.'); } })]), run]));
     v.appendChild(card('ما الذي تجمعه المنظومة؟', el('dl', { class: 'dl' }, INVENTORY.reduce(function (a, x) { a.push(el('dt', { text: x[0] })); a.push(el('dd', { text: x[1] })); return a; }, []))));
     v.appendChild(el('p', { class: 'note', text: 'سياسة الاحتفاظ: السجلات التفصيلية (الأحداث، الأخطاء، الجلسات، فحوص الخدمات، لقطات التقدّم) تُحذف تلقائياً بعد 7 أيام بمهمة يومية في قاعدة البيانات. الحسابات والتقدّم الدراسي لا تُحذف بسبب انتهاء المدة.' }));
     v.appendChild(sbox);
