@@ -1,0 +1,430 @@
+/* LANGUWAY Admin Center. Every number comes from a database function that checks lw_is_admin() on the server (RLS-protected);
+   nothing here is a secret and nothing is decorative: when data does not exist yet the page says so. No inline styles (CSP). */
+(function () {
+  'use strict';
+  var ID = window.LWID, SITES = ['main', 'translate', 'english', 'german', 'spanish'];
+  var SN = { main: 'الموقع الرئيسي', translate: 'الترجمة', english: 'الإنجليزية', german: 'الألمانية', spanish: 'الإسبانية', database: 'قاعدة البيانات' };
+  var NA = 'غير متاح';
+  var root = document.getElementById('app');
+  var state = { day: '', tab: 'info' };
+  var NS = 'http://www.w3.org/2000/svg';
+
+  /* ---------- helpers ---------- */
+  function el(tag, a, kids) {
+    var e = document.createElement(tag);
+    if (a) for (var k in a) { if (k === 'text') e.textContent = a[k]; else if (k === 'class') e.className = a[k]; else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), a[k]); else if (a[k] !== false && a[k] != null) e.setAttribute(k, a[k] === true ? '' : a[k]); }
+    (kids || []).forEach(function (c) { if (c == null) return; e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function sv(tag, a, kids) { var e = document.createElementNS(NS, tag); if (a) for (var k in a) e.setAttribute(k, a[k]); (kids || []).forEach(function (c) { e.appendChild(c); }); return e; }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); return n; }
+  function num(n) { if (n == null || n === '') return '—'; return Number(n).toLocaleString('ar-u-nu-latn'); }
+  function fmtDate(d) { if (!d) return '—'; var x = new Date(d); return isNaN(x) ? '—' : x.toLocaleString('ar-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }); }
+  function fmtDay(d) { var x = new Date(String(d).slice(0, 10) + 'T12:00:00'); return isNaN(x) ? String(d) : x.toLocaleDateString('ar-u-nu-latn', { weekday: 'short', day: 'numeric', month: 'numeric' }); }
+  function ago(d) {
+    if (!d) return '—'; var s = (Date.now() - new Date(d).getTime()) / 1000; if (isNaN(s)) return '—';
+    if (s < 60) return 'الآن'; if (s < 3600) return 'منذ ' + Math.floor(s / 60) + ' د'; if (s < 86400) return 'منذ ' + Math.floor(s / 3600) + ' س'; return 'منذ ' + Math.floor(s / 86400) + ' يوم';
+  }
+  function dash(v) { return v == null || v === '' ? NA : String(v); }
+  function sname(s) { return SN[s] || s; }
+  function ymd(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function rpc(fn, args) { return ID.rpc(fn, args || {}); }
+  function errBox(e) { var c = e && e.code; return el('p', { class: 'err', role: 'alert', text: c === 'forbidden' ? 'هذا الحساب لا يملك صلاحية المدير.' : c === 'session' ? 'انتهت الجلسة. سجّل الدخول من جديد.' : 'تعذّر تحميل البيانات من الخادم. تحقق من الاتصال ثم أعد المحاولة.' }); }
+  function load(box, fn, draw) { clear(box).appendChild(el('p', { class: 'muted', text: 'جارٍ التحميل…' })); return fn().then(function (d) { clear(box); draw(d); }, function (e) { clear(box); box.appendChild(errBox(e)); if (e && (e.code === 'session')) { setTimeout(boot, 300); } }); }
+
+  /* ---------- icons ---------- */
+  var IC = {
+    home: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
+    globe: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20a15 15 0 0 1 0-20', chart: 'M4 20V10M10 20V4M16 20v-8M22 20H2', bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
+    phone: 'M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM11 18h2', shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+    moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z', menu: 'M4 7h16M4 12h16M4 17h16', out: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9', refresh: 'M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5'
+  };
+  function icon(n) { return sv('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [sv('path', { d: IC[n] || IC.home })]); }
+
+  /* ---------- widgets ---------- */
+  function kpi(label, value, sub, tone) { return el('div', { class: 'kpi' + (tone ? ' ' + tone : '') }, [el('small', { text: label }), el('b', { text: value }), sub ? el('span', { text: sub }) : null]); }
+  function card(title, body, extra) { var c = el('section', { class: 'card' + (extra ? ' ' + extra : '') }); if (title) c.appendChild(el('h2', { text: title })); (Array.isArray(body) ? body : [body]).forEach(function (b) { if (b) c.appendChild(b); }); return c; }
+  function empty(t) { return el('div', { class: 'empty', text: t }); }
+  function pill(t, tone) { return el('span', { class: 'pill ' + (tone || 'na'), text: t }); }
+  function bars(items, fmt) {
+    var arr = Array.isArray(items) ? items : Object.keys(items || {}).map(function (k) { return { label: k, n: items[k] }; });
+    arr = arr.filter(function (x) { return x && x.n != null; }).sort(function (a, b) { return b.n - a.n; });
+    if (!arr.length) return empty('لا توجد بيانات بعد.');
+    var max = Math.max.apply(null, arr.map(function (x) { return +x.n; })) || 1, w = el('div', { class: 'bars' });
+    arr.slice(0, 12).forEach(function (x) { var i = el('i'); i.style.width = Math.max(2, Math.round(100 * x.n / max)) + '%'; w.appendChild(el('div', { class: 'bar' }, [el('span', { class: 'l', text: (fmt ? fmt(x.label) : x.label), title: x.label }), el('span', { class: 't' }, [i]), el('span', { class: 'v', text: num(x.n) })])); });
+    return w;
+  }
+  function hours(map) {
+    var w = el('div', { class: 'hours' }), mx = 1, i; for (i = 0; i < 24; i++) mx = Math.max(mx, +(map && map[i]) || 0);
+    for (i = 0; i < 24; i++) { var b = el('i', { title: i + ':00 — ' + num((map && map[i]) || 0) }); b.style.height = Math.max(3, Math.round(100 * ((map && map[i]) || 0) / mx)) + '%'; w.appendChild(b); }
+    return el('div', {}, [w, el('div', { class: 'hlab' }, [el('span', { text: '0' }), el('span', { text: '6' }), el('span', { text: '12' }), el('span', { text: '18' }), el('span', { text: '23' })]), el('p', { class: 'tiny muted', text: 'التوقيت العالمي UTC (ليبيا = UTC+2).' })]);
+  }
+  /* line chart: series = [{name, cls, values}], labels = [] */
+  function line(labels, series, opt) {
+    var W = 640, H = 200, P = { l: 34, r: 12, t: 12, b: 26 }, n = labels.length, mx = 1;
+    series.forEach(function (s) { s.values.forEach(function (v) { mx = Math.max(mx, +v || 0); }); });
+    mx = Math.ceil(mx * 1.15);
+    if (n < 1) return empty('لا توجد بيانات بعد.');
+    var s = sv('svg', { class: 'chart', viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': (opt && opt.label) || 'رسم بياني' });
+    function X(i) { return P.l + (n === 1 ? (W - P.l - P.r) / 2 : i * (W - P.l - P.r) / (n - 1)); }
+    function Y(v) { return P.t + (H - P.t - P.b) * (1 - (v || 0) / mx); }
+    [0, .5, 1].forEach(function (f) { var y = P.t + (H - P.t - P.b) * f; s.appendChild(sv('line', { class: 'grid-l', x1: P.l, x2: W - P.r, y1: y, y2: y })); var t = sv('text', { x: P.l - 6, y: y + 4, 'text-anchor': 'end' }); t.textContent = num(Math.round(mx * (1 - f))); s.appendChild(t); });
+    labels.forEach(function (l, i) { if (n > 8 && i % 2) return; var t = sv('text', { x: X(i), y: H - 6, 'text-anchor': 'middle' }); t.textContent = l; s.appendChild(t); });
+    series.forEach(function (se, k) {
+      var pts = se.values.map(function (v, i) { return X(i) + ',' + Y(v); });
+      if (k === 0 && n > 1) s.appendChild(sv('polygon', { class: 'ar1', points: X(0) + ',' + Y(0) + ' ' + pts.join(' ') + ' ' + X(n - 1) + ',' + Y(0) }));
+      s.appendChild(sv('polyline', { class: 'ln ' + se.cls, points: pts.join(' ') }));
+      se.values.forEach(function (v, i) { var c = sv('circle', { class: 'dot d' + se.cls.slice(1), cx: X(i), cy: Y(v), r: 3.4 }); var t = sv('title'); t.textContent = se.name + ' · ' + labels[i] + ' · ' + num(v); c.appendChild(t); s.appendChild(c); });
+    });
+    var lg = el('div', { class: 'legend' }); series.forEach(function (se) { lg.appendChild(el('span', {}, [el('i', { class: 'lg' + se.cls.slice(1) }), se.name])); });
+    return el('div', {}, [s, lg]);
+  }
+  function table(heads, rows, onRow) {
+    if (!rows.length) return empty('لا توجد بيانات بعد.');
+    var t = el('table'), h = el('tr'); heads.forEach(function (x) { h.appendChild(el('th', { text: x })); }); t.appendChild(el('thead', {}, [h]));
+    var b = el('tbody'); rows.forEach(function (r, i) {
+      var tr = el('tr', onRow ? { class: 'clk', tabindex: '0', onclick: function () { onRow(i); }, onkeydown: function (e) { if (e.key === 'Enter') onRow(i); } } : null);
+      r.forEach(function (c) { tr.appendChild(el('td', null, [c && c.nodeType ? c : String(c == null ? '—' : c)])); }); b.appendChild(tr);
+    }); t.appendChild(b); return el('div', { class: 'tbl-wrap' }, [t]);
+  }
+  function dl(pairs) { var d = el('dl', { class: 'dl' }); pairs.forEach(function (p) { d.appendChild(el('dt', { text: p[0] })); d.appendChild(el('dd', null, [p[1] && p[1].nodeType ? p[1] : String(p[1] == null || p[1] === '' ? NA : p[1])])); }); return d; }
+  function statusPill(s) { return s === 'active' ? pill('نشط', 'ok') : s === 'unconfirmed' ? pill('بريد غير مؤكَّد', 'warn') : s === 'banned' ? pill('محظور', 'bad') : pill(s, 'na'); }
+
+  /* ---------- day chips ---------- */
+  function dayChips(onPick) {
+    var w = el('div', { class: 'chips', role: 'group', 'aria-label': 'اختيار اليوم' }), i, d, lbl;
+    function add(val, text) { w.appendChild(el('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.day === val), text: text, onclick: function () { state.day = val; onPick(); } })); }
+    add('', 'آخر 7 أيام'); for (i = 0; i < 7; i++) { d = new Date(); d.setDate(d.getDate() - i); lbl = i === 0 ? 'اليوم' : i === 1 ? 'أمس' : fmtDay(ymd(d)); add(ymd(d), lbl); }
+    return w;
+  }
+
+  /* ---------- shell ---------- */
+  var NAV = [['overview', 'نظرة عامة', 'home'], ['users', 'المستخدمون', 'users'], ['sites', 'المواقع الخمسة', 'globe'], ['analytics', 'التحليلات', 'chart'], ['alerts', 'التنبيهات والأخطاء', 'bell'], ['devices', 'الأجهزة والاستخدام', 'phone'], ['settings', 'الخصوصية والإعدادات', 'shield']];
+  var view, titleEl, sideEl, scrim;
+  function theme(t) { try { document.documentElement.setAttribute('data-theme', t); localStorage.setItem('lw.ac.theme', t); } catch (e) { /* ignore */ } }
+  function curTheme() { try { return localStorage.getItem('lw.ac.theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch (e) { return 'light'; } }
+  function shell() {
+    clear(root);
+    sideEl = el('aside', { class: 'side', id: 'side', 'aria-label': 'القائمة' });
+    sideEl.appendChild(el('div', { class: 'brand' }, [el('img', { src: 'logo-mark.png', alt: '' }), el('div', null, [el('b', { text: 'LANGUWAY' }), el('small', { text: 'مركز الإدارة' })])]));
+    var nav = el('nav', { class: 'nav' }); NAV.forEach(function (n) { nav.appendChild(el('a', { href: '#/' + n[0], 'data-r': n[0] }, [icon(n[2]), n[1]])); }); sideEl.appendChild(nav);
+    sideEl.appendChild(el('div', { class: 'foot' }, ['بيانات المراقبة التفصيلية تُحفظ 7 أيام فقط.', el('br'), 'الحسابات والتقدّم لا تُحذف تلقائياً.']));
+    scrim = el('div', { class: 'scrim', onclick: closeMenu });
+    titleEl = el('h1', { text: '' });
+    var top = el('header', { class: 'top' }, [
+      el('button', { class: 'ibtn menu-btn', type: 'button', 'aria-label': 'القائمة', 'aria-controls': 'side', onclick: function () { sideEl.classList.add('open'); scrim.classList.add('open'); } }, [icon('menu')]), titleEl,
+      el('button', { class: 'ibtn', type: 'button', 'aria-label': 'تحديث', title: 'تحديث', onclick: route }, [icon('refresh')]),
+      el('button', { class: 'ibtn', type: 'button', id: 'thm', 'aria-label': 'تبديل الوضع الليلي والنهاري', onclick: function () { theme(curTheme() === 'dark' ? 'light' : 'dark'); paintTheme(); } }, [icon('moon')]),
+      el('button', { class: 'ibtn', type: 'button', 'aria-label': 'تسجيل الخروج', title: 'تسجيل الخروج', onclick: function () { ID.logout().then(boot); } }, [icon('out'), el('span', { text: 'خروج' })])]);
+    view = el('div', { class: 'page', id: 'view' });
+    root.appendChild(el('div', { class: 'shell' }, [sideEl, el('div', { class: 'main' }, [top, el('main', { id: 'main' }, [view])])])); root.appendChild(scrim);
+    paintTheme();
+  }
+  function closeMenu() { sideEl.classList.remove('open'); scrim.classList.remove('open'); }
+  function paintTheme() { var b = document.getElementById('thm'); if (!b) return; clear(b).appendChild(icon(curTheme() === 'dark' ? 'sun' : 'moon')); }
+
+  /* ---------- gate (login) ---------- */
+  function gate(msg) {
+    clear(root);
+    var e = el('input', { type: 'email', id: 'ge', autocomplete: 'username', required: true, dir: 'ltr' }), p = el('input', { type: 'password', id: 'gp', autocomplete: 'current-password', required: true, dir: 'ltr' }), m = el('p', { class: 'err', role: 'alert', hidden: true });
+    var btn = el('button', { class: 'btn gold', type: 'submit', text: 'دخول' });
+    var f = el('form', { novalidate: true }, [el('label', { for: 'ge', text: 'البريد الإلكتروني' }), e, el('label', { for: 'gp', text: 'كلمة المرور' }), p, m, btn]);
+    f.addEventListener('submit', function (ev) {
+      ev.preventDefault(); m.hidden = true; if (!e.value || !p.value) { m.textContent = 'أدخل البريد وكلمة المرور.'; m.hidden = false; return; }
+      btn.disabled = true; btn.textContent = 'جارٍ التحقق…';
+      ID.login(e.value.trim(), p.value).then(function () { boot(); }, function (er) { btn.disabled = false; btn.textContent = 'دخول'; var c = er && er.code; m.textContent = c === 'bad_login' ? 'البريد أو كلمة المرور غير صحيحة.' : c === 'verify_email' ? 'البريد غير مؤكَّد بعد.' : c === 'rate_limited' ? 'محاولات كثيرة. انتظر قليلاً.' : 'تعذّر الاتصال بالخادم.'; m.hidden = false; });
+    });
+    root.appendChild(el('div', { class: 'gate' }, [el('div', { class: 'box' }, [el('img', { src: 'logo-mark.png', alt: '' }), el('h1', { text: 'مركز إدارة LANGUWAY' }), el('p', { text: msg || 'منطقة محمية. الدخول للمدير فقط، والتحقق يتم في قاعدة البيانات وليس في هذه الصفحة.' }), f])]));
+  }
+
+  /* ---------- pages ---------- */
+  var P = {};
+  P.overview = function (v) {
+    v.appendChild(dayChips(route));
+    var kb = el('div'), body = el('div', { class: 'grid' });
+    v.appendChild(kb); v.appendChild(body);
+    load(kb, function () { return rpc('admin_ac_overview', { p_day: state.day || null }); }, function (o) {
+      var k = el('div', { class: 'kpis' });
+      k.appendChild(kpi('إجمالي المستخدمين', num(o.users_total))); k.appendChild(kpi('مستخدمون جدد', num(o.new_users), 'في المدة المختارة'));
+      k.appendChild(kpi('مستخدمون نشطون', num(o.active_users), 'سجّلوا جلسة')); k.appendChild(kpi('زوار (جلسات مجهولة)', num(o.visitors)));
+      k.appendChild(kpi('الجلسات', num(o.sessions))); k.appendChild(kpi('متوسط مدة الجلسة', o.avg_minutes == null ? '—' : num(o.avg_minutes) + ' د', 'للجلسات الأطول من نبضة'));
+      k.appendChild(kpi('أحداث الاستخدام', num(o.events))); k.appendChild(kpi('أخطاء تقنية', num(o.errors), '', o.errors > 0 ? 'bad' : 'ok'));
+      kb.appendChild(k);
+      if (!o.sessions && !o.events) kb.appendChild(el('p', { class: 'note', text: 'لا توجد جلسات في هذه المدة بعد. تُسجَّل الجلسات فقط لمن وافق على الإحصاء المجهول، وبعد تحديث المواقع الأربعة لترسلها.' }));
+      var g = el('div', { class: 'grid g2' });
+      g.appendChild(card('النشاط اليومي', line((o.per_day || []).map(function (d) { return fmtDay(d.day); }), [{ name: 'جلسات', cls: 's1', values: (o.per_day || []).map(function (d) { return d.sessions; }) }, { name: 'مستخدمون', cls: 's2', values: (o.per_day || []).map(function (d) { return d.users; }) }, { name: 'أخطاء', cls: 's3', values: (o.per_day || []).map(function (d) { return d.errors; }) }], { label: 'النشاط اليومي' })));
+      g.appendChild(card('ساعات الذروة', hours(o.hours)));
+      g.appendChild(card('الجلسات حسب الموقع', bars((o.by_site || []).map(function (x) { return { label: x.site, n: x.sessions }; }), sname)));
+      var rl = (o.recent_logins || []).map(function (x) { return [x.name || '—', x.email, ago(x.at)]; });
+      g.appendChild(card('آخر عمليات الدخول', table(['الاسم', 'البريد', 'متى'], rl, function (i) { location.hash = '#/user/' + o.recent_logins[i].id; })));
+      body.appendChild(g);
+      var al = el('div'); body.appendChild(al);
+      rpc('admin_ac_alerts').then(function (a) { var list = a.alerts || []; if (!list.length) return; al.appendChild(card('تنبيهات نشطة (' + list.length + ')', list.slice(0, 4).map(alertEl).concat([el('a', { href: '#/alerts', text: 'عرض كل التنبيهات' })]))); }, function () { /* shown elsewhere */ });
+    });
+  };
+  function alertEl(a) { return el('div', { class: 'alert ' + a.level }, [el('div', null, [el('b', { text: a.title + ' — ' + sname(a.site) }), el('span', { class: 'small muted', text: a.detail + (a.impact ? ' · التأثير: ' + a.impact : '') })])]); }
+
+  var usersPage = 0, usersQ = { q: '', site: '', sort: 'created' };
+  P.users = function (v) {
+    var qi = el('input', { type: 'search', placeholder: 'ابحث بالاسم أو البريد', 'aria-label': 'بحث', value: usersQ.q });
+    var sel = el('select', { 'aria-label': 'الموقع' }, [el('option', { value: '', text: 'كل المواقع' })].concat(SITES.filter(function (s) { return s !== 'main' && s !== 'translate'; }).map(function (s) { return el('option', { value: s, text: sname(s) }); })));
+    sel.value = usersQ.site;
+    var so = el('select', { 'aria-label': 'الترتيب' }, [el('option', { value: 'created', text: 'الأحدث تسجيلاً' }), el('option', { value: 'active', text: 'الأحدث نشاطاً' }), el('option', { value: 'name', text: 'الاسم' })]); so.value = usersQ.sort;
+    var box = el('div'), pg = el('div', { class: 'row' });
+    function go() { usersQ = { q: qi.value, site: sel.value, sort: so.value }; usersPage = 0; draw(); }
+    qi.addEventListener('change', go); sel.addEventListener('change', go); so.addEventListener('change', go);
+    v.appendChild(card(null, el('div', { class: 'row' }, [el('div', { class: 'grow' }, [qi]), sel, so]))); v.appendChild(el('div', { class: 'grid' }, [box, pg]));
+    function draw() {
+      load(box, function () { return rpc('admin_ac_users', { p_search: usersQ.q, p_site: usersQ.site || null, p_sort: usersQ.sort, p_limit: 25, p_offset: usersPage * 25 }); }, function (r) {
+        var rows = (r.rows || []).map(function (u) {
+          var lv = Object.keys(u.levels || {}).map(function (s) { return sname(s) + ': ' + (u.levels[s] == null ? '—' : u.levels[s]); }).join(' · ') || '—';
+          return [(u.is_admin ? '★ ' : '') + (u.name || '—'), u.email || '—', (u.sites || []).map(sname).join('، ') || '—', lv, ago(u.last_active), num(u.active_days_7) + ' / 7', statusPill(u.status), u.consent ? pill('وافق', 'ok') : pill('لم يوافق', 'na')];
+        });
+        clear(pg); box.appendChild(card('المستخدمون (' + num(r.total) + ')', table(['الاسم', 'البريد', 'المواقع', 'المستوى', 'آخر نشاط', 'أيام النشاط', 'الحالة', 'الشروط'], rows, function (i) { location.hash = '#/user/' + r.rows[i].id; })));
+        if (usersPage > 0) pg.appendChild(el('button', { class: 'btn ghost', type: 'button', text: 'السابق', onclick: function () { usersPage--; draw(); } }));
+        if ((usersPage + 1) * 25 < r.total) pg.appendChild(el('button', { class: 'btn ghost', type: 'button', text: 'التالي', onclick: function () { usersPage++; draw(); } }));
+      });
+    }
+    draw();
+  };
+
+  P.user = function (v, id) {
+    var box = el('div'); v.appendChild(box);
+    load(box, function () { return rpc('admin_ac_user', { p_user: id }); }, function (u) {
+      if (!u || !u.basic) { box.appendChild(empty('المستخدم غير موجود.')); return; }
+      var b = u.basic;
+      box.appendChild(el('p', null, [el('a', { href: '#/users', text: '← كل المستخدمين' })]));
+      box.appendChild(card(null, [el('div', { class: 'row' }, [el('div', { class: 'grow' }, [el('h2', { text: (b.name || 'بدون اسم') + (b.is_admin ? ' ★' : '') }), el('span', { class: 'muted', text: b.email || '' })]), b.banned_until && new Date(b.banned_until) > new Date() ? pill('محظور', 'bad') : b.confirmed_at ? pill('نشط', 'ok') : pill('بريد غير مؤكَّد', 'warn'), b.terms_accepted_at ? pill('وافق على الشروط', 'ok') : pill('لم يوافق بعد', 'na')])]));
+      var tabs = [['info', 'المعلومات'], ['devices', 'الأجهزة'], ['conn', 'الاتصال'], ['act', 'النشاط'], ['study', 'الدراسة'], ['prog', 'تطور المستوى']], tb = el('div', { class: 'tabs', role: 'tablist' }), pane = el('div');
+      function show(k) { state.tab = k; Array.prototype.forEach.call(tb.children, function (x) { x.setAttribute('aria-selected', String(x.getAttribute('data-k') === k)); }); clear(pane); UT[k](pane, u); }
+      tabs.forEach(function (t) { tb.appendChild(el('button', { class: 'tab', type: 'button', role: 'tab', 'data-k': t[0], text: t[1], onclick: function () { show(t[0]); } })); });
+      box.appendChild(tb); box.appendChild(pane); show(state.tab || 'info');
+    });
+  };
+  var UT = {};
+  UT.info = function (p, u) {
+    var b = u.basic;
+    p.appendChild(card('بيانات الحساب', dl([['المعرّف', b.id], ['الاسم', b.name], ['البريد الإلكتروني', b.email], ['تاريخ الإنشاء', fmtDate(b.created_at)], ['تأكيد البريد', b.confirmed_at ? fmtDate(b.confirmed_at) : 'غير مؤكَّد'], ['آخر دخول', fmtDate(b.last_sign_in_at)], ['طرق الدخول', (b.providers || []).map(function (x) { return x.provider === 'google' ? 'Google' : x.provider === 'email' ? 'بريد وكلمة مرور' : x.provider; }).join('، ')], ['لغة الواجهة', b.ui_lang], ['لغة الشرح', b.explain_lang], ['الفئة العمرية', b.age_band], ['إصدار الشروط الموافَق عليه', b.terms_version], ['تاريخ الموافقة', b.terms_accepted_at ? fmtDate(b.terms_accepted_at) : null]])));
+    p.appendChild(el('p', { class: 'note', text: 'لا يمكن لأي نظام عرض كلمة المرور؛ فهي تُخزَّن مشفّرة باتجاه واحد لدى Supabase Auth.' }));
+  };
+  UT.devices = function (p, u) {
+    var d = u.devices || [];
+    p.appendChild(card('الأجهزة المستخدمة (آخر 7 أيام)', table(['النوع', 'الطراز', 'النظام', 'إصدار النظام', 'المتصفح', 'إصدار المتصفح', 'الشاشة', 'لغة الجهاز', 'تطبيق مثبّت', 'جلسات', 'آخر ظهور'], d.map(function (x) { return [x.type === 'mobile' ? 'هاتف' : x.type === 'tablet' ? 'لوحي' : x.type === 'desktop' ? 'حاسوب' : dash(x.type), dash(x.model), dash(x.os), dash(x.os_version), dash(x.browser), dash(x.browser_version), x.width ? x.width + '×' + (x.height || '?') : dash(x.screen), dash(x.device_lang), x.installed === 'yes' ? 'نعم' : x.installed === 'no' ? 'لا' : NA, num(x.sessions), ago(x.last_seen)]; }))));
+    p.appendChild(el('p', { class: 'note', text: 'القيم المكتوبة «غير متاح» لم يوفّرها المتصفح أو لم يوافق المستخدم على إرسالها. لا تُجمع بصمة خفية للجهاز ولا الموقع الجغرافي.' }));
+  };
+  UT.conn = function (p, u) {
+    var c = u.connection || {}, k = el('div', { class: 'kpis' });
+    k.appendChild(kpi('متوسط تحميل الصفحة', c.avg_load_ms == null ? '—' : num(c.avg_load_ms) + ' مللي ث')); k.appendChild(kpi('زمن استجابة الخادم', c.avg_ttfb_ms == null ? '—' : num(c.avg_ttfb_ms) + ' مللي ث'));
+    k.appendChild(kpi('أخطاء تقنية', num(c.errors), '', c.errors ? 'bad' : 'ok')); k.appendChild(kpi('حالات انقطاع مسجّلة', num(c.offline_events)));
+    p.appendChild(k); p.appendChild(card('نوع الاتصال', bars(c.net || {})));
+    p.appendChild(card('آخر الأخطاء', (u.recent_errors || []).length ? table(['الوقت', 'الموقع', 'النوع', 'الرسالة'], u.recent_errors.map(function (e) { return [fmtDate(e.at), sname(e.site), e.kind, e.msg]; })) : empty('لا أخطاء مسجّلة لهذا المستخدم.')));
+  };
+  UT.act = function (p, u) {
+    var d = u.per_day || [], lb = d.map(function (x) { return fmtDay(x.day); });
+    p.appendChild(card('النشاط خلال 7 أيام', line(lb, [{ name: 'دقائق الدراسة', cls: 's1', values: d.map(function (x) { return x.minutes; }) }, { name: 'جلسات', cls: 's2', values: d.map(function (x) { return x.sessions; }) }])));
+    var g = el('div', { class: 'grid g2' });
+    g.appendChild(card('المواقع التي زارها', (u.sites_visited || []).length ? table(['الموقع', 'جلسات', 'آخر زيارة'], u.sites_visited.map(function (s) { return [sname(s.site), num(s.sessions), ago(s.last)]; })) : empty('لا جلسات مسجّلة.')));
+    g.appendChild(card('الصفحات الأكثر فتحاً', bars(u.pages || [])));
+    p.appendChild(g);
+    p.appendChild(card('الجلسات الأخيرة', table(['الموقع', 'البداية', 'آخر نشاط', 'المدة (د)', 'نبضات'], (u.sessions || []).map(function (s) { return [sname(s.site), fmtDate(s.started_at), fmtDate(s.last_seen), num(s.minutes), num(s.pings)]; }))));
+  };
+  var STUDY_LBL = { lessons_done: 'دروس/مستويات مكتملة', words: 'كلمات', mistakes: 'أخطاء مسجّلة', active_days: 'أيام نشاط', minutes: 'دقائق', xp: 'نقاط خبرة', tests: 'اختبارات', avg_best: 'متوسط أفضل النتائج' };
+  UT.study = function (p, u) {
+    var st = u.study || [];
+    if (!st.length) p.appendChild(empty('لم يحفظ هذا المستخدم أي تقدّم دراسي في المواقع بعد.'));
+    st.forEach(function (s) {
+      var m = s.summary || {}, c = card(sname(s.site) + ' — آخر حفظ ' + ago(s.updated_at), []);
+      if (m.parsed === false) { c.appendChild(empty('تعذّر تحليل بيانات التقدّم لهذا الموقع (تنسيق غير مقروء).')); p.appendChild(c); return; }
+      var k = el('div', { class: 'kpis' });
+      k.appendChild(kpi('المستوى الحالي', m.level == null ? NA : (s.site === 'german' ? 'المرحلة ' + m.level : m.level)));
+      Object.keys(STUDY_LBL).forEach(function (key) { if (m[key] != null) k.appendChild(kpi(STUDY_LBL[key], num(m[key]))); });
+      if (m.placed != null) k.appendChild(kpi('اختبار تحديد المستوى', typeof m.placed === 'object' ? 'منجز' : String(m.placed)));
+      c.appendChild(k);
+      if (m.validated && m.validated.length) c.appendChild(el('p', { class: 'small', text: 'المستويات المعتمدة: ' + m.validated.join('، ') }));
+      if (s.weak && s.weak.length) { c.appendChild(el('h3', { text: 'الأخطاء المتكررة / ما يحتاج مراجعة' })); c.appendChild(el('p', { class: 'small', text: s.weak.join('، ') })); }
+      p.appendChild(c);
+    });
+    var ev = u.study_events || [];
+    p.appendChild(card('أحداث الدراسة الأخيرة', ev.length ? table(['الوقت', 'الموقع', 'الحدث', 'الدرس', 'النتيجة'], ev.map(function (e) { return [fmtDate(e.at), sname(e.site), e.name === 'lesson_done' ? 'أكمل درساً' : e.name === 'lesson_open' ? 'فتح درساً' : 'اختبار', dash(e.id), e.score == null ? '—' : e.score]; })) : empty('لم تبدأ المواقع بإرسال أحداث الدروس والاختبارات بعد (تحتاج تحديثاً في المواقع). الأرقام أعلاه مأخوذة من التقدّم المحفوظ فعلاً.')));
+    p.appendChild(el('p', { class: 'note', text: 'نقاط القوة والضعف تُشتق من البيانات المحفوظة فقط. الموقع الألماني يحفظ قائمة الأخطاء بالتفصيل، أما الإنجليزي والإسباني فيحفظان عددها فقط.' }));
+  };
+  UT.prog = function (p, u) {
+    var sn = u.snapshots || [], by = {};
+    sn.forEach(function (x) { (by[x.site] = by[x.site] || []).push(x); });
+    var keys = Object.keys(by);
+    if (!keys.length) { p.appendChild(empty('لا توجد لقطات بعد. تُؤخذ لقطة يومية لتقدّم كل مستخدم تلقائياً وتتراكم حتى 7 أيام، فتظهر المقارنة بين بداية الأسبوع ونهايته هنا.')); return; }
+    keys.forEach(function (s) {
+      var a = by[s], f = a[0].s || {}, l = a[a.length - 1].s || {};
+      var c = card(sname(s), []);
+      c.appendChild(line(a.map(function (x) { return fmtDay(x.day); }), [{ name: 'دروس مكتملة', cls: 's1', values: a.map(function (x) { return (x.s || {}).lessons_done || 0; }) }, { name: 'كلمات', cls: 's2', values: a.map(function (x) { return (x.s || {}).words || 0; }) }]));
+      var rows = ['lessons_done', 'words', 'mistakes', 'active_days', 'xp', 'minutes'].filter(function (k) { return f[k] != null || l[k] != null; }).map(function (k) { var d = (+l[k] || 0) - (+f[k] || 0); return [STUDY_LBL[k], num(f[k]), num(l[k]), (d > 0 ? '+' : '') + num(d)]; });
+      c.appendChild(el('h3', { text: 'بداية الفترة (' + fmtDay(a[0].day) + ') مقابل آخرها (' + fmtDay(a[a.length - 1].day) + ')' })); c.appendChild(table(['المؤشر', 'البداية', 'الآن', 'الفرق'], rows));
+      p.appendChild(c);
+    });
+  };
+
+  var SC = { main: 1, translate: 1 };
+  P.sites = function (v) {
+    v.appendChild(dayChips(route));
+    var box = el('div'); v.appendChild(box);
+    load(box, function () { return rpc('admin_ac_sites', { p_day: state.day || null }); }, function (list) {
+      var g = el('div', { class: 'grid g3' });
+      list.forEach(function (s) {
+        var up = s.up === true ? pill('يعمل', 'ok') : s.up === false ? pill('لا يستجيب', 'bad') : pill('لم يُفحص بعد', 'na');
+        var c = card(sname(s.site), [el('div', { class: 'row' }, [up, s.uptime_24h != null ? pill('جاهزية 24 س: ' + s.uptime_24h + '%', s.uptime_24h >= 99 ? 'ok' : 'warn') : null]),
+          dl([['المستخدمون', num(s.users)], ['نشطون', num(s.active_users)], ['جدد', num(s.new_users)], ['الجلسات', num(s.sessions)], ['متوسط مدة الاستخدام', s.avg_minutes == null ? '—' : num(s.avg_minutes) + ' د'], ['دروس مكتملة', num(s.lessons_done)], ['متوسط الاختبارات', s.avg_score == null ? 'غير متاح' : s.avg_score], ['أخطاء', num(s.errors)], ['آخر اتصال بقاعدة البيانات', ago(s.last_session || s.last_event)], ['آخر فحص للموقع', ago(s.checked_at)]]),
+          el('a', { href: '#/site/' + s.site, text: 'تفاصيل الموقع ←' })]);
+        g.appendChild(c);
+      });
+      box.appendChild(g);
+      var cmp = el('div', { class: 'grid g2' });
+      cmp.appendChild(card('مقارنة: المستخدمون', bars(list.map(function (s) { return { label: s.site, n: s.users }; }), sname)));
+      cmp.appendChild(card('مقارنة: الجلسات', bars(list.map(function (s) { return { label: s.site, n: s.sessions }; }), sname)));
+      cmp.appendChild(card('مقارنة: دروس مكتملة', bars(list.map(function (s) { return { label: s.site, n: s.lessons_done }; }), sname)));
+      cmp.appendChild(card('مقارنة: الأخطاء', bars(list.map(function (s) { return { label: s.site, n: s.errors }; }), sname)));
+      box.appendChild(el('div', { class: 'grid' }, [cmp]));
+      box.appendChild(el('p', { class: 'note', text: 'الموقعان الرئيسي والترجمة بلا حسابات تعليمية، لذلك تبقى أرقام «المستخدمين» و«الدروس» لهما صفراً. «يعمل / لا يستجيب» نتيجة فحص حقيقي تجريه قاعدة البيانات كل 10 دقائق.' }));
+    });
+  };
+  P.site = function (v, s) {
+    if (SITES.indexOf(s) < 0) { v.appendChild(empty('موقع غير معروف.')); return; }
+    v.appendChild(el('p', null, [el('a', { href: '#/sites', text: '← المواقع الخمسة' })]));
+    v.appendChild(dayChips(route));
+    var box = el('div'); v.appendChild(box);
+    load(box, function () { return Promise.all([rpc('admin_ac_sites', { p_day: state.day || null }), rpc('admin_devices', { p_site: s, p_days: 7 }), rpc('admin_errors_grouped', { p_site: s, p_days: 7 })]); }, function (r) {
+      var x = r[0].filter(function (q) { return q.site === s; })[0] || {}, d = r[1], e = r[2], k = el('div', { class: 'kpis' });
+      k.appendChild(kpi('المستخدمون', num(x.users))); k.appendChild(kpi('نشطون', num(x.active_users))); k.appendChild(kpi('جدد', num(x.new_users))); k.appendChild(kpi('الجلسات', num(x.sessions)));
+      k.appendChild(kpi('متوسط المدة', x.avg_minutes == null ? '—' : num(x.avg_minutes) + ' د')); k.appendChild(kpi('دروس مكتملة', num(x.lessons_done))); k.appendChild(kpi('أخطاء', num(x.errors), '', x.errors ? 'bad' : 'ok'));
+      k.appendChild(kpi('الحالة', x.up === true ? 'يعمل' : x.up === false ? 'متوقف' : '—', x.uptime_24h != null ? 'جاهزية 24 س: ' + x.uptime_24h + '%' : '', x.up === false ? 'bad' : x.up ? 'ok' : ''));
+      box.appendChild(el('h2', { text: sname(s) })); box.appendChild(k);
+      var g = el('div', { class: 'grid g2' });
+      g.appendChild(card('الأجهزة', bars(d.device || {}))); g.appendChild(card('أنظمة التشغيل', bars(d.os || {}))); g.appendChild(card('المتصفحات', bars(d.browser || {}))); g.appendChild(card('لغات الواجهة', bars(d.ui || {})));
+      g.appendChild(card('ساعات الاستخدام', hours(d.hours)));
+      g.appendChild(card('السرعة', (d.perf || []).length ? table(['عدد القياسات', 'تحميل الصفحة (مللي ث)', 'استجابة الخادم (مللي ث)'], d.perf.map(function (q) { return [num(q.n), num(q.load), num(q.ttfb)]; })) : empty('لا قياسات سرعة بعد.')));
+      box.appendChild(g);
+      var eb = el('div'); box.appendChild(eb); errorGroups(eb, e);
+      if (!SC[s]) box.appendChild(el('p', null, [el('a', { class: 'btn ghost', href: '#/users', text: 'عرض مستخدمي هذا الموقع', onclick: function () { usersQ.site = s; } })]));
+    });
+  };
+
+  function errorGroups(box, e) {
+    var gr = e.groups || [];
+    var c = card('الأخطاء المطلوب حلها (آخر 7 أيام) — ' + num(e.total), []);
+    if (!gr.length) { c.appendChild(empty('لا أخطاء مسجّلة في آخر 7 أيام.')); box.appendChild(c); return; }
+    c.appendChild(line((e.per_day || []).map(function (d) { return fmtDay(d.day); }), [{ name: 'أخطاء', cls: 's1', values: (e.per_day || []).map(function (d) { return d.n; }) }]));
+    var lines = ['تقرير أخطاء LANGUWAY (آخر 7 أيام): ' + e.total + ' خطأ'];
+    gr.forEach(function (g, i) {
+      var env = [(g.browsers || []).join('/'), (g.systems || []).join('/'), (g.routes || []).join('/')].filter(Boolean).join(' · ');
+      c.appendChild(el('div', { class: 'alert' }, [el('div', null, [el('b', { text: '#' + (i + 1) + ' ' + g.msg }), el('span', { class: 'small muted', text: sname(g.site) + ' · ' + g.kind + ' · ' + num(g.n) + ' مرة · أول ظهور ' + fmtDate(g.first_seen) + ' · آخر ظهور ' + fmtDate(g.last_seen) }), env ? el('div', { class: 'tiny muted', text: env }) : null, g.stack ? el('div', { class: 'tiny muted', dir: 'ltr', text: g.stack }) : null])]));
+      lines.push('#' + (i + 1) + ' [' + g.site + '/' + g.kind + '] ' + g.n + '× ' + g.msg + (env ? ' | ' + env : '') + (g.stack ? ' | ' + String(g.stack).replace(/\s+/g, ' ') : ''));
+    });
+    var m = el('p', { class: 'small', role: 'status' });
+    c.appendChild(el('button', { class: 'btn gold', type: 'button', text: 'نسخ تقرير الأخطاء', onclick: function () { var t = lines.join('\n'); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { m.textContent = 'تم النسخ. الصقه في المحادثة لكي تُحَلّ الأخطاء.'; }, function () { m.textContent = t; }); else m.textContent = t; } }));
+    c.appendChild(m); box.appendChild(c);
+  }
+
+  P.analytics = function (v) {
+    var box = el('div'); v.appendChild(box);
+    load(box, function () { return rpc('admin_ac_analytics'); }, function (a) {
+      var d = a.daily || [], lb = d.map(function (x) { return fmtDay(x.day); }), today = d.length ? d[d.length - 1] : {}, k = el('div', { class: 'kpis' });
+      k.appendChild(kpi('نشطون اليوم', num(today.users))); k.appendChild(kpi('نشطون هذا الأسبوع', num(a.wau))); k.appendChild(kpi('زوار اليوم', num(today.visitors))); k.appendChild(kpi('متوسط وقت الدراسة', a.avg_minutes == null ? '—' : num(a.avg_minutes) + ' د', 'لكل جلسة'));
+      k.appendChild(kpi('متوسط نتائج الاختبارات', a.quiz_avg && a.quiz_avg.avg != null ? String(a.quiz_avg.avg) : 'غير متاح', a.quiz_avg ? num(a.quiz_avg.n) + ' اختبار مسجّل' : ''));
+      box.appendChild(k);
+      box.appendChild(card('تطور النشاط (7 أيام)', line(lb, [{ name: 'زوار', cls: 's1', values: d.map(function (x) { return x.visitors; }) }, { name: 'مستخدمون نشطون', cls: 's2', values: d.map(function (x) { return x.users; }) }, { name: 'مستخدمون جدد', cls: 's3', values: d.map(function (x) { return x.new_users; }) }])));
+      var g = el('div', { class: 'grid g2' });
+      g.appendChild(card('المستخدمون حسب الموقع', bars(a.users_by_site || {}, sname)));
+      g.appendChild(card('توزيع المستويات', (a.levels || []).length ? table(['الموقع', 'المستوى', 'عدد المستخدمين'], a.levels.map(function (x) { return [sname(x.site), x.level, num(x.n)]; })) : empty('لا بيانات مستويات بعد.')));
+      g.appendChild(card('الأجهزة', bars(a.devices || {}))); g.appendChild(card('أنظمة التشغيل', bars(a.os || {}))); g.appendChild(card('المتصفحات', bars(a.browsers || {})));
+      box.appendChild(g);
+      var les = el('div', { class: 'grid g3' }); function lessonList(rows) { return rows.length ? table(['الموقع', 'الدرس', 'العدد'], rows.map(function (x) { return [sname(x.site), x.id, num(x.n)]; })) : empty('لا بيانات.'); }
+      les.appendChild(card('أكثر الدروس استخداماً', lessonList(a.top_opened || []))); les.appendChild(card('أكثر الدروس إكمالاً', lessonList(a.top_done || [])));
+      les.appendChild(card('دروس يتوقف عندها المستخدمون', (a.stuck || []).length ? table(['الموقع', 'الدرس', 'فُتح', 'أُكمل'], a.stuck.map(function (x) { return [sname(x.site), x.id, num(x.opened), num(x.done)]; })) : empty('لا بيانات.')));
+      box.appendChild(les);
+      if (!a.lesson_events) box.appendChild(el('p', { class: 'note', text: 'قوائم الدروس والاختبارات فارغة لأن المواقع لم تبدأ بعد بإرسال أحداث «فتح درس / إكمال درس / نتيجة اختبار». هذا يحتاج تعديلاً صغيراً في كل موقع تعليمي (مذكور في خطة التعديلات) ولن أعرض أرقاماً مختلقة.' }));
+    });
+  };
+
+  P.alerts = function (v) {
+    var a = el('div'), h = el('div'), e = el('div'); v.appendChild(a); v.appendChild(h); v.appendChild(e);
+    load(a, function () { return rpc('admin_ac_alerts'); }, function (r) {
+      var list = r.alerts || [];
+      a.appendChild(card('التنبيهات', list.length ? list.map(alertEl) : el('div', { class: 'alert ok' }, [el('div', null, [el('b', { text: 'لا توجد مشكلات مكتشفة الآن.' }), el('span', { class: 'small muted', text: 'آخر تقييم: ' + fmtDate(r.checked_at) })])])));
+      a.appendChild(card('ما لا يقيسه النظام بعد', el('ul', { class: 'muted' }, (r.not_measured || []).map(function (t) { return el('li', { text: t }); }))));
+    });
+    load(h, function () { return rpc('admin_ac_health'); }, function (r) {
+      h.appendChild(card('حالة الخدمات (فحص حقيقي كل 10 دقائق)', table(['الخدمة', 'الحالة', 'رمز الاستجابة', 'جاهزية 24 س', 'جاهزية 7 أيام', 'آخر فحص'], (r.targets || []).map(function (t) { return [sname(t.target), t.ok === true ? pill('يعمل', 'ok') : t.ok === false ? pill('لا يستجيب', 'bad') : pill('لم يُفحص', 'na'), dash(t.status), t.uptime_24h == null ? '—' : t.uptime_24h + '%', t.uptime_7d == null ? '—' : t.uptime_7d + '%', ago(t.at)]; }))));
+    });
+    load(e, function () { return rpc('admin_errors_grouped', { p_site: null, p_days: 7 }); }, function (r) { errorGroups(e, r); });
+  };
+
+  P.devices = function (v) {
+    var site = '', sel = el('select', { 'aria-label': 'الموقع' }, [el('option', { value: '', text: 'كل المواقع' })].concat(SITES.map(function (s) { return el('option', { value: s, text: sname(s) }); }))), box = el('div');
+    sel.addEventListener('change', function () { site = sel.value; draw(); }); v.appendChild(card(null, sel)); v.appendChild(box);
+    function draw() {
+      load(box, function () { return rpc('admin_devices', { p_site: site || null, p_days: 7 }); }, function (d) {
+        var k = el('div', { class: 'kpis' }); k.appendChild(kpi('أحداث مسجّلة (7 أيام)', num(d.events))); box.appendChild(k);
+        var g = el('div', { class: 'grid g3' });
+        [['نوع الجهاز', d.device], ['نظام التشغيل', d.os], ['المتصفح', d.browser], ['حجم الشاشة', d.screen], ['تطبيق مثبّت أم متصفح', d.pwa], ['نوع الاتصال', d.net], ['لغة الواجهة', d.ui], ['نسخة التطبيق', d.version]].forEach(function (x) { g.appendChild(card(x[0], bars(x[1] || {}))); });
+        g.appendChild(card('ساعات الاستخدام', hours(d.hours))); g.appendChild(card('أكثر الصفحات زيارة', bars(d.routes || [])));
+        g.appendChild(card('السرعة لكل موقع', (d.perf || []).length ? table(['الموقع', 'قياسات', 'تحميل (مللي ث)', 'استجابة (مللي ث)'], d.perf.map(function (q) { return [sname(q.site), num(q.n), num(q.load), num(q.ttfb)]; })) : empty('لا قياسات بعد.')));
+        box.appendChild(g);
+        box.appendChild(el('p', { class: 'note', text: 'الأرقام تأتي من أحداث مجهولة أرسلها زوار وافقوا على الإحصاء. حقل «؟» يعني أن الحدث لم يتضمن هذه المعلومة.' }));
+      });
+    }
+    draw();
+  };
+
+  var INVENTORY = [
+    ['الحساب', 'البريد الإلكتروني والاسم الذي يدخله المستخدم، وكلمة المرور (مشفّرة باتجاه واحد لدى Supabase Auth ولا يراها أحد). تُحفظ حتى يحذف المستخدم حسابه.'],
+    ['التقدّم الدراسي', 'الدروس والاختبارات والمفردات والأخطاء لكل موقع تعليمي، مرتبطة بالحساب. تُحفظ حتى الحذف.'],
+    ['الموافقة', 'إصدار الشروط والخصوصية الذي وافق عليه المستخدم وتاريخ الموافقة. لا يمكن إنشاء حساب بدونها.'],
+    ['الإحصاء المجهول (اختياري)', 'نوع الجهاز، نظام التشغيل، المتصفح، حجم الشاشة، لغة الواجهة، نوع الاتصال، سرعة التحميل، نسخة الموقع، الصفحة المفتوحة، وأخطاء تقنية. بلا IP ولا موقع جغرافي ولا بصمة جهاز. تُحفظ 7 أيام ثم تُحذف تلقائياً.'],
+    ['الجلسات', 'وقت بداية الجلسة وآخر نشاط فيها، وتُربط بالحساب فقط إذا كان المستخدم مسجّلاً ووافق على الإحصاء. تُحفظ 7 أيام.'],
+    ['فحص الخدمات', 'نتيجة فحص دوري لتوفّر المواقع وقاعدة البيانات (رمز الاستجابة والوقت). لا علاقة له بالمستخدمين. يُحفظ 7 أيام.'],
+    ['سجل التدقيق', 'عمليات المدير المهمة (مثل تغيير إعدادات الموافقة).']
+  ];
+  P.settings = function (v) {
+    var sbox = el('div'), abox = el('div');
+    v.appendChild(card('ما الذي تجمعه المنظومة؟', el('dl', { class: 'dl' }, INVENTORY.reduce(function (a, x) { a.push(el('dt', { text: x[0] })); a.push(el('dd', { text: x[1] })); return a; }, []))));
+    v.appendChild(el('p', { class: 'note', text: 'سياسة الاحتفاظ: السجلات التفصيلية (الأحداث، الأخطاء، الجلسات، فحوص الخدمات، لقطات التقدّم) تُحذف تلقائياً بعد 7 أيام بمهمة يومية في قاعدة البيانات. الحسابات والتقدّم الدراسي لا تُحذف بسبب انتهاء المدة.' }));
+    v.appendChild(sbox);
+    load(sbox, function () { return rpc('admin_ac_settings'); }, function (s) {
+      var on = s.consent_required === true, msg = el('p', { class: 'small', role: 'status' });
+      var b = el('button', { class: 'btn ' + (on ? 'ghost' : 'gold'), type: 'button', text: on ? 'إيقاف إلزام الموافقة' : 'تفعيل إلزام الموافقة', onclick: function () {
+        if (!on && !confirm('عند التفعيل لن يستطيع أحد إنشاء حساب بالبريد دون الموافقة على الشروط والخصوصية، ولن يُحفظ تقدّم حساب لم يوافق. هل نسخ المواقع المنشورة تدعم ذلك؟ إن لم تكن حُدّثت فسيفشل التسجيل فيها.')) return;
+        b.disabled = true; rpc('admin_ac_set', { p_key: 'consent_required', p_value: !on }).then(function () { msg.textContent = 'تم الحفظ وتسجيله في سجل التدقيق.'; setTimeout(route, 700); }, function () { b.disabled = false; msg.textContent = 'تعذّر الحفظ.'; });
+      } });
+      sbox.appendChild(card('الموافقة على الشروط والخصوصية', [dl([['إلزام الموافقة قبل إنشاء حساب', on ? pill('مفعّل', 'ok') : pill('غير مفعّل بعد', 'warn')], ['إصدار الشروط الحالي', s.terms_version], ['وافقوا على الشروط', num(s.accepted_users) + ' من ' + num(s.total_users)], ['عدد المديرين', num(s.admins)]]), el('p', { class: 'small muted', text: on ? 'الإلزام مفعّل على مستوى قاعدة البيانات.' : 'لا يُفعَّل إلا بعد نشر نسخ المواقع التي ترسل الموافقة، وإلا فشل التسجيل فيها.' }), b, msg]));
+    });
+    v.appendChild(abox);
+    load(abox, function () { return rpc('admin_audit', { p_limit: 40 }); }, function (rows) {
+      abox.appendChild(card('سجل تدقيق الإدارة', rows.length ? table(['الوقت', 'العملية', 'التفاصيل'], rows.map(function (r) { return [fmtDate(r.created_at), r.action, JSON.stringify(r.detail || {})]; })) : empty('لا عمليات مسجّلة بعد.')));
+    });
+  };
+
+  /* ---------- router ---------- */
+  var TITLES = { overview: 'نظرة عامة', users: 'المستخدمون', user: 'ملف المستخدم', sites: 'المواقع الخمسة', site: 'تفاصيل الموقع', analytics: 'التحليلات', alerts: 'التنبيهات والأخطاء', devices: 'الأجهزة والاستخدام', settings: 'الخصوصية والإعدادات' };
+  function route() {
+    if (!view) return;
+    var h = (location.hash || '#/overview').replace(/^#\/?/, ''), parts = h.split('/'), name = parts[0] || 'overview', arg = parts[1] ? decodeURIComponent(parts[1]) : '';
+    if (!P[name]) name = 'overview';
+    titleEl.textContent = TITLES[name] || '';
+    var cur = name === 'user' ? 'users' : name === 'site' ? 'sites' : name;
+    Array.prototype.forEach.call(sideEl.querySelectorAll('.nav a'), function (a) { if (a.getAttribute('data-r') === cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    closeMenu(); clear(view); window.scrollTo(0, 0); P[name](view, arg);
+    document.title = (TITLES[name] || 'الإدارة') + ' · مركز إدارة LANGUWAY';
+  }
+  window.addEventListener('hashchange', route);
+
+  function boot() {
+    theme(curTheme());
+    if (!ID || !ID.enabled) return gate('الاتصال بالمشروع المركزي غير مفعّل في إعدادات هذا الموقع.');
+    if (!ID.signedIn()) return gate();
+    rpc('admin_ac_settings').then(function () { shell(); route(); }, function (e) {
+      if (e && e.code === 'forbidden') { ID.logout().then(function () { gate('هذا الحساب ليس حساب مدير. سُجّل خروجك.'); }); }
+      else if (e && e.code === 'session') gate('انتهت الجلسة. سجّل الدخول من جديد.');
+      else gate('تعذّر الاتصال بالخادم. حاول لاحقاً.');
+    });
+  }
+  boot();
+})();

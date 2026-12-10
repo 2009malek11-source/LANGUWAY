@@ -58,7 +58,7 @@
 
 
   /* ---------- Google (PKCE; Client Secret lives ONLY in the Supabase dashboard, never here) ---------- */
-  var PK = 'lw.pkce';
+  var PK = 'lw.pkce', TERMS = 'draft-1';
   function b64u(buf) { var b = '', a = new Uint8Array(buf); for (var i = 0; i < a.length; i++) b += String.fromCharCode(a[i]); return btoa(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   function pkce() {
     var v = b64u(crypto.getRandomValues(new Uint8Array(48)));
@@ -77,7 +77,7 @@
     start: function () {
       if (!googleOn()) return Promise.reject(err('google_off'));
       return pkce().then(function (k) {
-        try { sessionStorage.setItem(PK, JSON.stringify({ v: k.v, m: 'signin' })); } catch (e) { throw err('google_fail'); }
+        try { sessionStorage.setItem(PK, JSON.stringify({ v: k.v, m: 'signin', c: 1 })); } catch (e) { throw err('google_fail'); }
         location.assign(cfg.url + '/auth/v1/authorize?provider=google&redirect_to=' + backUrl('auth.html') + '&code_challenge=' + k.c + '&code_challenge_method=s256');
       });
     },
@@ -103,7 +103,10 @@
       if (bad || !code || !st || !st.v) return Promise.resolve('fail');
       return call('/auth/v1/token?grant_type=pkce', { body: { auth_code: code, code_verifier: st.v } }).then(function (r) {
         if (!r.ok || !r.json || !r.json.access_token) return 'fail';
-        setSess(r.json); return st.m;
+        setSess(r.json);
+        /* the person ticked the Terms + Privacy box before choosing Google: record it (best effort) */
+        if (st.c && st.m === 'signin') { return call('/rest/v1/rpc/consent_accept', { body: { p_version: TERMS } }, r.json.access_token).then(function () { return st.m; }, function () { return st.m; }); }
+        return st.m;
       }, function () { return 'fail'; });
     }
   };
@@ -113,8 +116,12 @@
     enabled: valid, cfg: cfg, passwordIssue: passwordIssue, emailOk: emailOk,
     signedIn: function () { return !!sess(); },
     session: sess,
+    termsVersion: TERMS,
+    /* has this signed-in person accepted the Terms + Privacy Policy? {accepted, required} */
+    consentStatus: function () { return ID.rpc('consent_status', {}).then(function (r) { return r || {}; }); },
+    consentAccept: function () { return ID.rpc('consent_accept', { p_version: TERMS }).then(function () { return true; }); },
     signup: function (name, email, pass) {
-      return call('/auth/v1/signup?redirect_to=' + redirect(), { body: { email: email, password: pass, data: { name: String(name || '').slice(0, 60), site: 'main' } } }).then(function (r) {
+      return call('/auth/v1/signup?redirect_to=' + redirect(), { body: { email: email, password: pass, data: { name: String(name || '').slice(0, 60), site: 'main', consent_version: TERMS, consent_at: new Date().toISOString() } } }).then(function (r) {
         if (!r.ok) throw authErr(r);
         if (!r.json || !r.json.access_token) return { ok: true, verify: true };
         setSess(r.json, email, name); return { ok: true, verify: false };

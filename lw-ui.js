@@ -89,6 +89,20 @@
   }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flush(true); });
 
+  /* session heartbeat (same consent as the statistics): start + a ping each minute while the page is visible; lets the admin see real usage time */
+  var SID = ''; try { SID = sessionStorage.getItem('lw.sid') || ''; if (!SID) { SID = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(12)), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); sessionStorage.setItem('lw.sid', SID); } } catch (e) { SID = ''; }
+  function sessInfo() {
+    var i = { d: dev(), b: browser(), os: osName(), scr: scr(), w: window.innerWidth, h: window.innerHeight, dl: (navigator.language || '').slice(0, 10), pwa: pwa(), net: net(), ui: LW.lang(), v: 'main' };
+    try { if (navigator.connection && navigator.connection.rtt != null) i.rtt = navigator.connection.rtt; var n = performance.getEntriesByType('navigation')[0]; if (n && n.loadEventEnd) { i.load = Math.round(n.loadEventEnd); i.ttfb = Math.round(n.responseStart); } } catch (e) { /* ignore */ }
+    return i;
+  }
+  function beat() {
+    if (!SID || !statsOn() || document.visibilityState === 'hidden') return;
+    var a = { p_site: LWID.cfg.siteId || 'main', p_sid: SID, p_info: sessInfo() };
+    (LWID.signedIn() ? LWID.rpc('central_session', a) : LWID.rpcAnon('central_session', a)).catch(function () { /* never break the page */ });
+  }
+  setTimeout(beat, 2500); setInterval(beat, 60000);
+
   function consentBanner() {
     if (!(window.LWID && LWID.enabled) || LW.consent()) return;
     var b = LW.el('div', { class: 'card banner', role: 'dialog', 'aria-labelledby': 'cb-t' }, [

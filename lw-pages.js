@@ -22,7 +22,7 @@
     var gb = $('g-box'), gm = $('g-msg');
     if (gb && LWID.google.available()) {
       gb.hidden = false;
-      $('b-google').addEventListener('click', function () { say(gm, '', 'msg.wait'); LWID.google.start().catch(function (er) { say(gm, 'err', errKey(er)); }); });
+      $('b-google').addEventListener('click', function () { if (!$('g-terms').checked) return say(gm, 'err', 'err.need_terms'); say(gm, '', 'msg.wait'); LWID.google.start().catch(function (er) { say(gm, 'err', errKey(er)); }); });
     }
     var origShow = show; show = function (n) { origShow(n); if (gb) gb.style.display = (n === 'forgot' || n === 'reset') ? 'none' : ''; };
     LWID.google.finish().then(function (res) {
@@ -79,8 +79,25 @@
     out.hidden = true; main.hidden = false;
     var S = LWID.session(); $('acc-email').textContent = S.email || '';
 
+    function consentCard() {
+      if (!LWID.enabled) return;
+      LWID.consentStatus().then(function (c) {
+        if (c.accepted) return;
+        var cb = LW.el('input', { type: 'checkbox', id: 'c-terms' }), msg = LW.el('p', { class: 'msg', role: 'status', 'aria-live': 'polite' }), card;
+        var btn = LW.el('button', { class: 'btn primary', type: 'button', text: LW.t('acc.consent.btn') });
+        btn.addEventListener('click', function () {
+          if (!cb.checked) return say(msg, 'err', 'err.need_terms');
+          btn.disabled = true; LWID.consentAccept().then(function () { say(msg, 'ok', 'acc.consent.ok'); setTimeout(function () { card.hidden = true; }, 1200); }, function () { btn.disabled = false; say(msg, 'err', 'err.server_error'); });
+        });
+        card = LW.el('div', { class: 'card' }, [LW.el('h3', { text: LW.t('acc.consent.t') }),
+          LW.el('label', { class: 'chk' }, [cb, LW.el('span', null, [LW.el('span', { text: LW.t('f.terms') + ' ' }), LW.el('a', { href: 'terms.html', text: LW.t('footer.terms') }), ' · ', LW.el('a', { href: 'privacy.html', text: LW.t('footer.privacy') })])]),
+          LW.el('p', { class: 'small muted', text: LW.t('f.collect') }), btn, msg]);
+        main.insertBefore(card, main.firstChild);
+      }, function () { /* offline: nothing to show */ });
+    }
     function load() {
       if (!LWID.enabled) return;
+      consentCard();
       LWID.rpc('profile_get').then(function (p) {
         p = p || {}; $('p-name').value = p.display_name || S.name || '';
         $('p-ui').value = p.ui_lang || LW.lang(); $('p-explain').value = p.explain_lang || LW.lang(); $('p-age').value = p.age_band || '';
