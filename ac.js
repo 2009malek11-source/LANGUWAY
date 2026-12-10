@@ -160,9 +160,27 @@
       g.appendChild(card('آخر عمليات الدخول', table(['الاسم', 'البريد', 'متى'], rl, function (i) { location.hash = '#/user/' + o.recent_logins[i].id; })));
       body.appendChild(g);
       var al = el('div'); body.appendChild(al);
+      body.appendChild(reportCard(o));
       rpc('admin_ac_alerts').then(function (a) { var list = a.alerts || []; if (!list.length) return; al.appendChild(card('تنبيهات نشطة (' + list.length + ')', list.slice(0, 4).map(alertEl).concat([el('a', { href: '#/alerts', text: 'عرض كل التنبيهات' })]))); }, function () { /* shown elsewhere */ });
     });
   };
+  function reportCard(o) {
+    var ta = el('textarea', { class: 'report', readonly: true, rows: 12, dir: 'rtl', 'aria-label': 'نص التقرير' }), msg = el('span', { class: 'small muted', role: 'status' });
+    function build(al) {
+      var L = ['تقرير LANGUWAY — ' + (state.day ? 'يوم ' + state.day : 'آخر 7 أيام'), 'أُنشئ: ' + fmtDate(new Date()), ''];
+      L.push('المستخدمون الكلّيون: ' + num(o.users_total)); L.push('مستخدمون جدد: ' + num(o.new_users)); L.push('مستخدمون نشطون: ' + num(o.active_users));
+      L.push('زوار (جلسات مجهولة): ' + num(o.visitors)); L.push('الجلسات: ' + num(o.sessions) + (o.avg_minutes == null ? '' : ' (متوسط ' + num(o.avg_minutes) + ' د)'));
+      L.push('أحداث الاستخدام: ' + num(o.events)); L.push('أخطاء تقنية: ' + num(o.errors));
+      var bs = (o.by_site || []).filter(function (x) { return x && x.sessions != null; }); if (bs.length) { L.push('', 'الجلسات حسب الموقع:'); bs.forEach(function (x) { L.push('- ' + sname(x.site) + ': ' + num(x.sessions)); }); }
+      L.push('', al && al.length ? 'تنبيهات نشطة (' + al.length + '):' : 'لا توجد تنبيهات نشطة.'); (al || []).forEach(function (a) { L.push('- ' + a.title + ' — ' + sname(a.site) + ': ' + a.detail); });
+      L.push('', 'ملاحظة: الأرقام تشمل فقط من وافق على الإحصاء المجهول.');
+      return L.join('\n');
+    }
+    var mk = el('button', { class: 'btn ghost', type: 'button', text: 'إنشاء التقرير', onclick: function () { msg.textContent = 'جارٍ الإنشاء…'; rpc('admin_ac_alerts').then(function (a) { ta.value = build(a.alerts || []); ta.hidden = false; cp.hidden = false; msg.textContent = 'تم. يمكنك نسخه أو تعديله يدوياً.'; }, function () { ta.value = build([]); ta.hidden = false; cp.hidden = false; msg.textContent = 'تعذّر جلب التنبيهات؛ التقرير بدونها.'; }); } });
+    var cp = el('button', { class: 'btn gold', type: 'button', hidden: true, text: 'نسخ التقرير', onclick: function () { ta.removeAttribute('readonly'); ta.select(); var ok = false; function done(k) { ta.setAttribute('readonly', ''); msg.textContent = k ? 'تم النسخ ✓' : 'تعذّر النسخ تلقائياً؛ النص محدَّد فانسخه يدوياً.'; } if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).then(function () { done(true); }, function () { try { ok = document.execCommand('copy'); } catch (e) { } done(ok); }); else { try { ok = document.execCommand('copy'); } catch (e) { } done(ok); } } });
+    ta.hidden = true;
+    return card('تقرير جاهز للنسخ', [el('p', { class: 'note', text: 'يجمع أرقام الصفحة (حسب المدة المختارة أعلاه) والتنبيهات النشطة في نص واحد تلصقه في رسالة أو ملاحظة. لا يُرسَل إلى أي جهة؛ يُنشأ في متصفحك فقط.' }), el('div', { class: 'row' }, [mk, cp, msg]), ta]);
+  }
   function alertEl(a) { return el('div', { class: 'alert ' + a.level }, [el('div', null, [el('b', { text: a.title + ' — ' + sname(a.site) }), el('span', { class: 'small muted', text: a.detail + (a.impact ? ' · التأثير: ' + a.impact : '') })])]); }
 
   var usersPage = 0, usersQ = { q: '', site: '', sort: 'created' };
