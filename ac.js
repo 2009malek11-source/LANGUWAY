@@ -99,7 +99,7 @@
   }
 
   /* ---------- shell ---------- */
-  var NAV = [['overview', 'نظرة عامة', 'home'], ['users', 'المستخدمون', 'users'], ['sites', 'المواقع الخمسة', 'globe'], ['analytics', 'التحليلات', 'chart'], ['alerts', 'التنبيهات والأخطاء', 'bell'], ['devices', 'الأجهزة والاستخدام', 'phone'], ['settings', 'الخصوصية والإعدادات', 'shield']];
+  var NAV = [['overview', 'نظرة عامة', 'home'], ['users', 'المستخدمون', 'users'], ['sites', 'المواقع الخمسة', 'globe'], ['analytics', 'التحليلات', 'chart'], ['alerts', 'التنبيهات والأخطاء', 'bell'], ['devices', 'الأجهزة والاستخدام', 'phone'], ['notices', 'إشعارات للزوار', 'bell'], ['inbox', 'رسائل المستخدمين', 'menu'], ['account', 'حسابي', 'users'], ['settings', 'الخصوصية والإعدادات', 'shield']];
   var view, titleEl, sideEl, scrim;
   function theme(t) { try { document.documentElement.setAttribute('data-theme', t); localStorage.setItem('lw.ac.theme', t); } catch (e) { /* ignore */ } }
   function curTheme() { try { return localStorage.getItem('lw.ac.theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch (e) { return 'light'; } }
@@ -173,7 +173,8 @@
     var box = el('div'), pg = el('div', { class: 'row' });
     function go() { usersQ = { q: qi.value, site: sel.value, sort: so.value }; usersPage = 0; draw(); }
     qi.addEventListener('change', go); sel.addEventListener('change', go); so.addEventListener('change', go);
-    v.appendChild(card(null, el('div', { class: 'row' }, [el('div', { class: 'grow' }, [qi]), sel, so]))); v.appendChild(el('div', { class: 'grid' }, [box, pg]));
+    var ex = el('button', { class: 'btn ghost', type: 'button', text: 'تصدير CSV', onclick: function () { rpc('admin_ac_users', { p_search: usersQ.q, p_site: usersQ.site || null, p_sort: usersQ.sort, p_limit: 1000, p_offset: 0 }).then(function (r) { csv('users', ['الاسم', 'البريد', 'الإنشاء', 'آخر نشاط', 'الحالة', 'المواقع', 'أيام النشاط 7', 'وافق على الشروط'], (r.rows || []).map(function (u) { return [u.name, u.email, u.created_at, u.last_active, u.status, (u.sites || []).join(' '), u.active_days_7, u.consent ? 'نعم' : 'لا']; })); }); } });
+    v.appendChild(card(null, el('div', { class: 'row' }, [el('div', { class: 'grow' }, [qi]), sel, so, ex]))); v.appendChild(el('div', { class: 'grid' }, [box, pg]));
     function draw() {
       load(box, function () { return rpc('admin_ac_users', { p_search: usersQ.q, p_site: usersQ.site || null, p_sort: usersQ.sort, p_limit: 25, p_offset: usersPage * 25 }); }, function (r) {
         var rows = (r.rows || []).map(function (u) {
@@ -337,6 +338,7 @@
     });
     var m = el('p', { class: 'small', role: 'status' });
     c.appendChild(el('button', { class: 'btn gold', type: 'button', text: 'نسخ تقرير الأخطاء', onclick: function () { var t = lines.join('\n'); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { m.textContent = 'تم النسخ. الصقه في المحادثة لكي تُحَلّ الأخطاء.'; }, function () { m.textContent = t; }); else m.textContent = t; } }));
+    c.appendChild(el('button', { class: 'btn ghost', type: 'button', text: 'تصدير CSV', onclick: function () { csv('errors', ['الموقع', 'النوع', 'الرسالة', 'العدد', 'أول ظهور', 'آخر ظهور'], gr.map(function (g) { return [g.site, g.kind, g.msg, g.n, g.first_seen, g.last_seen]; })); } }));
     c.appendChild(m); box.appendChild(c);
   }
 
@@ -400,10 +402,11 @@
     ['فحص الخدمات', 'نتيجة فحص دوري لتوفّر المواقع وقاعدة البيانات (رمز الاستجابة والوقت). لا علاقة له بالمستخدمين. يُحفظ 7 أيام.'],
     ['سجل التدقيق', 'عمليات المدير المهمة (مثل تغيير إعدادات الموافقة).']
   ];
-  P.settings = function (v) {
-    var sbox = el('div'), abox = el('div');
-    var me = el('div'); v.insertBefore(me, v.firstChild);
+  P.account = function (v) {
+    var me = v;
     load(me, function () { return ID.me(); }, function (u) {
+      var nameIn = el('input', { type: 'text', maxlength: '60', value: u.name || '', 'aria-label': 'الاسم المعروض' }), nm = el('p', { class: 'small', role: 'status' });
+      var nb = el('button', { class: 'btn ghost', type: 'button', text: 'حفظ الاسم', onclick: function () { ID.setName(nameIn.value.trim()).then(function () { nm.textContent = 'تم حفظ الاسم.'; }, function () { nm.textContent = 'تعذّر الحفظ.'; }); } });
       var pm = el('p', { class: 'small', role: 'status' }), em = el('p', { class: 'small', role: 'status' });
       var p1 = el('input', { type: 'password', autocomplete: 'new-password', dir: 'ltr', 'aria-label': 'كلمة المرور الجديدة' }), p2 = el('input', { type: 'password', autocomplete: 'new-password', dir: 'ltr', 'aria-label': 'تأكيد كلمة المرور' });
       var pb = el('button', { class: 'btn gold', type: 'button', text: 'تغيير كلمة المرور', onclick: function () {
@@ -414,9 +417,63 @@
         em.textContent = ''; if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ei.value)) { em.textContent = 'بريد غير صالح.'; return; }
         eb.disabled = true; ID.setEmail(ei.value.trim()).then(function () { eb.disabled = false; em.textContent = 'أُرسل رابط تأكيد إلى العنوان الجديد (وربما إلى القديم). لا يتغير البريد حتى تفتح الرابط. الدخول يبقى بالقديم إلى ذلك الحين.'; }, function () { eb.disabled = false; em.textContent = 'تعذّر الإرسال.'; }); } });
       me.appendChild(card('حساب المدير', [dl([['اسم الدخول (البريد)', u.email]]), el('p', { class: 'note', text: 'يوجد حساب مدير واحد فقط، وقاعدة البيانات تمنع إضافة غيره. يمكنك الدخول به من أكثر من جهاز.' }),
-        el('h3', { text: 'تغيير كلمة المرور' }), el('label', { text: 'كلمة المرور الجديدة (12 حرفاً فأكثر)' }), p1, el('label', { text: 'تأكيد كلمة المرور' }), p2, pb, pm,
+        el('h3', { text: 'الاسم المعروض' }), nameIn, nb, nm, el('h3', { text: 'تغيير كلمة المرور' }), el('label', { text: 'كلمة المرور الجديدة (12 حرفاً فأكثر)' }), p1, el('label', { text: 'تأكيد كلمة المرور' }), p2, pb, pm,
         el('h3', { text: 'تغيير البريد' }), el('label', { text: 'البريد الجديد' }), ei, eb, em]));
     });
+    v.appendChild(el('p', null, [el('button', { class: 'btn ghost', type: 'button', text: 'تسجيل الخروج من هذا الجهاز', onclick: function () { ID.logout().then(boot); } })]));
+  };
+
+  /* ---------- CSV ---------- */
+  function csv(name, head, rows) {
+    function c(x) { x = x == null ? '' : String(x); if (/^[=+\-@\t\r]/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; }
+    var t = '\ufeff' + [head].concat(rows).map(function (r) { return r.map(c).join(','); }).join('\r\n');
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv;charset=utf-8' })); a.download = name + '-' + ymd(new Date()) + '.csv'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+
+  /* ---------- notices ---------- */
+  P.notices = function (v) {
+    var box = el('div'), form = el('div'), msg = el('p', { class: 'small', role: 'status' });
+    var site = el('select', { 'aria-label': 'الموقع' }, [el('option', { value: 'all', text: 'كل المواقع' })].concat(SITES.map(function (x) { return el('option', { value: x, text: sname(x) }); })));
+    var lvl = el('select', { 'aria-label': 'النوع' }, [['info', 'معلومة'], ['warn', 'تنبيه'], ['critical', 'عاجل / صيانة']].map(function (x) { return el('option', { value: x[0], text: x[1] }); }));
+    var ti = el('input', { type: 'text', maxlength: '80', 'aria-label': 'العنوان', placeholder: 'العنوان (حتى 80 حرفاً)' }), bo = el('textarea', { maxlength: '400', rows: '3', 'aria-label': 'النص', placeholder: 'النص (اختياري، حتى 400 حرف)' }), en = el('input', { type: 'datetime-local', 'aria-label': 'ينتهي في' });
+    var go = el('button', { class: 'btn gold', type: 'button', text: 'نشر الإشعار', onclick: function () {
+      if (!ti.value.trim()) { msg.textContent = 'اكتب عنواناً.'; return; } go.disabled = true;
+      rpc('admin_ac_notice_save', { p_id: null, p_site: site.value, p_level: lvl.value, p_title: ti.value.trim(), p_body: bo.value.trim(), p_ends: en.value ? new Date(en.value).toISOString() : null, p_active: true }).then(function () { go.disabled = false; ti.value = bo.value = en.value = ''; msg.textContent = 'نُشر. يظهر في الموقع خلال دقائق لمن يفتحه.'; draw(); }, function () { go.disabled = false; msg.textContent = 'تعذّر النشر.'; });
+    } });
+    form.appendChild(card('إشعار جديد للزوار', [el('p', { class: 'small muted', text: 'يظهر شريطاً في أعلى الموقع المختار (أو في كل المواقع) لكل من يفتحه. استخدمه للصيانة أو الأخبار أو التنبيه. يمكنك تحديد وقت الانتهاء أو إيقافه يدوياً.' }), el('label', { text: 'الموقع' }), site, el('label', { text: 'النوع' }), lvl, el('label', { text: 'العنوان' }), ti, el('label', { text: 'النص' }), bo, el('label', { text: 'ينتهي تلقائياً في (اختياري)' }), en, go, msg]));
+    v.appendChild(form); v.appendChild(box);
+    function draw() {
+      load(box, function () { return rpc('admin_ac_notices'); }, function (rows) {
+        var LV = { info: pill('معلومة', 'ok'), warn: pill('تنبيه', 'warn'), critical: pill('عاجل', 'bad') };
+        box.appendChild(card('الإشعارات (' + num(rows.length) + ')', rows.length ? table(['الموقع', 'النوع', 'العنوان', 'ينتهي', 'الحالة', ''], rows.map(function (n) {
+          var live = n.active && (!n.ends_at || new Date(n.ends_at) > new Date());
+          return [n.site_id === 'all' ? 'الكل' : sname(n.site_id), LV[n.level] || n.level, n.title, n.ends_at ? fmtDate(n.ends_at) : 'بلا نهاية', live ? pill('ظاهر', 'ok') : pill(n.active ? 'منتهٍ' : 'متوقف', 'na'),
+            el('div', { class: 'row' }, [el('button', { class: 'btn ghost', type: 'button', text: n.active ? 'إيقاف' : 'تفعيل', onclick: function () { rpc('admin_ac_notice_save', { p_id: n.id, p_site: n.site_id, p_level: n.level, p_title: n.title, p_body: n.body, p_ends: n.ends_at, p_active: !n.active }).then(draw); } }), el('button', { class: 'btn bad', type: 'button', text: 'حذف', onclick: function () { if (confirm('حذف هذا الإشعار؟')) rpc('admin_ac_notice_delete', { p_id: n.id }).then(draw); } })])];
+        })) : empty('لا إشعارات بعد.')));
+      });
+    }
+    draw();
+  };
+
+  /* ---------- feedback inbox ---------- */
+  P.inbox = function (v) {
+    var box = el('div'); v.appendChild(box);
+    function draw() {
+      load(box, function () { return rpc('admin_ac_feedback', { p_limit: 200 }); }, function (r) {
+        var rows = r.rows || [];
+        box.appendChild(el('p', { class: 'note', text: 'رسائل «أبلغ عن مشكلة» التي يرسلها الزوار من المواقع. لا تتضمن اسماً ولا بريداً ولا أي بيانات تعريف. تبقى حتى تحذفها أنت. غير المقروءة: ' + num(r.unread) }));
+        box.appendChild(rows.length ? el('div', { class: 'grid' }, rows.map(function (f) {
+          return card(sname(f.site_id) + ' · ' + fmtDate(f.created_at) + (f.is_read ? '' : ' · جديدة'), [el('p', { text: f.message }), el('div', { class: 'row' }, [
+            el('button', { class: 'btn ghost', type: 'button', text: f.is_read ? 'علّم كغير مقروءة' : 'علّم كمقروءة', onclick: function () { rpc('admin_ac_feedback_mark', { p_id: f.id, p_read: !f.is_read }).then(draw); } }),
+            el('button', { class: 'btn bad', type: 'button', text: 'حذف', onclick: function () { if (confirm('حذف الرسالة؟')) rpc('admin_ac_feedback_delete', { p_id: f.id }).then(draw); } })])], f.is_read ? '' : 'new');
+        })) : empty('لا رسائل.'));
+      });
+    }
+    draw();
+  };
+
+  P.settings = function (v) {
+    var sbox = el('div'), abox = el('div');
     var run = el('p', { class: 'small', role: 'status' });
     function runTask(t, q) { if (!confirm(q)) return; run.textContent = 'جارٍ التنفيذ…'; rpc('admin_ac_run', { p_task: t }).then(function () { run.textContent = 'تم التنفيذ وتسجيله في سجل التدقيق.'; }, function () { run.textContent = 'تعذّر التنفيذ.'; }); }
     v.appendChild(card('تشغيل يدوي', [el('p', { class: 'small muted', text: 'الجدولة التلقائية تعمل وحدها (تنظيف يومي وفحص كل 10 دقائق). هنا تشغّلها فوراً.' }), el('div', { class: 'row' }, [
@@ -440,7 +497,7 @@
   };
 
   /* ---------- router ---------- */
-  var TITLES = { overview: 'نظرة عامة', users: 'المستخدمون', user: 'ملف المستخدم', sites: 'المواقع الخمسة', site: 'تفاصيل الموقع', analytics: 'التحليلات', alerts: 'التنبيهات والأخطاء', devices: 'الأجهزة والاستخدام', settings: 'الخصوصية والإعدادات' };
+  var TITLES = { overview: 'نظرة عامة', users: 'المستخدمون', user: 'ملف المستخدم', sites: 'المواقع الخمسة', site: 'تفاصيل الموقع', analytics: 'التحليلات', alerts: 'التنبيهات والأخطاء', devices: 'الأجهزة والاستخدام', settings: 'الخصوصية والإعدادات', notices: 'إشعارات للزوار', inbox: 'رسائل المستخدمين', account: 'حسابي' };
   function route() {
     if (!view) return;
     var h = (location.hash || '#/overview').replace(/^#\/?/, ''), parts = h.split('/'), name = parts[0] || 'overview', arg = parts[1] ? decodeURIComponent(parts[1]) : '';

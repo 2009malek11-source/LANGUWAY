@@ -87,3 +87,8 @@ input[type=text],input[type=email],input[type=password],input[type=search],selec
 .hours,.hlab,svg.chart{direction:ltr}
 .hlab{justify-content:space-between}
 .note{margin-top:14px}
+textarea,input[type=datetime-local]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);font:inherit;color:inherit}
+textarea{resize:vertical}
+.card label{display:block;margin:12px 0 6px;font-weight:600;font-size:14px}
+.card.new{border-color:var(--gold)}
+.card .btn{margin-top:10px}
