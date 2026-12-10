@@ -103,7 +103,7 @@
         $('p-ui').value = p.ui_lang || LW.lang(); $('p-explain').value = p.explain_lang || LW.lang(); $('p-age').value = p.age_band || '';
         if (p.ui_lang && LW.LANGS[p.ui_lang] && !localStorage.getItem('lw.ui')) LW.setLang(p.ui_lang);
       }, function (er) { if (er.code === 'session') { LWID.logout(); window.location.replace('auth.html'); } });
-      LWID.rpc('my_sites').then(function (rows) { renderSites(rows || []); }, function () { renderSites([]); });
+      LWID.rpc('my_sites').then(function (rows) { renderSites(Array.isArray(rows) ? rows : []); }, function () { renderSites([]); });
     }
     function renderSites(rows) {
       var box = $('acc-sites'); box.textContent = '';
