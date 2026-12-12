@@ -99,7 +99,7 @@
   }
 
   /* ---------- shell ---------- */
-  var NAV = [['overview', 'نظرة عامة', 'home'], ['users', 'المستخدمون', 'users'], ['sites', 'المواقع الخمسة', 'globe'], ['analytics', 'التحليلات', 'chart'], ['alerts', 'التنبيهات والأخطاء', 'bell'], ['devices', 'الأجهزة والاستخدام', 'phone'], ['notices', 'إشعارات للزوار', 'bell'], ['inbox', 'رسائل المستخدمين', 'menu'], ['account', 'حسابي وكلمة المرور', 'key'], ['guide', 'دليل الاستخدام', 'help'], ['settings', 'الخصوصية والإعدادات', 'shield']];
+  var NAV = [['overview', 'نظرة عامة', 'home'], ['users', 'المستخدمون', 'users'], ['sites', 'المواقع الخمسة', 'globe'], ['analytics', 'التحليلات', 'chart'], ['alerts', 'التنبيهات والأخطاء', 'bell'], ['devices', 'الأجهزة والاستخدام', 'phone'], ['notices', 'إشعارات للزوار', 'bell'], ['store', 'المتجر والطلبات', 'menu'], ['inbox', 'رسائل المستخدمين', 'menu'], ['account', 'حسابي وكلمة المرور', 'key'], ['guide', 'دليل الاستخدام', 'help'], ['settings', 'الخصوصية والإعدادات', 'shield']];
   var view, titleEl, sideEl, scrim;
   function theme(t) { try { document.documentElement.setAttribute('data-theme', t); localStorage.setItem('lw.ac.theme', t); } catch (e) { /* ignore */ } }
   function curTheme() { try { return localStorage.getItem('lw.ac.theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch (e) { return 'light'; } }
@@ -618,8 +618,67 @@
     v.appendChild(card('قواعد أساسية', el('ul', { class: 'muted' }, ['كل رقم في اللوحة يأتي من قاعدة البيانات مباشرة، ولا توجد أرقام مختلقة. إن لم تصلنا المعلومة تكتب اللوحة «غير متاح» أو «لا توجد بيانات».', 'لا يرى أحد كلمات المرور. ولا نجمع موقعاً جغرافياً ولا بصمة جهاز.', 'التحقق من أنك مدير يتم في قاعدة البيانات نفسها وليس في الصفحة، ولا يمكن لأي مستخدم عادي قراءة هذه البيانات.', 'اضغط على أي صف في الجداول لفتح تفاصيله.', 'في كل قسم صندوق «شرح هذا القسم» في أعلاه، يمكنك طيّه وسيبقى مطوياً.'].map(function (t) { return el('li', { text: t }); }))));
   };
 
+
+  /* ---------- store: catalog + manual orders (no payment gateway, no card data) ---------- */
+  var ORD = { requested: 'طلب جديد', confirmed: 'مؤكد', paid_manual: 'دُفع يدوياً', fulfilled: 'مُسلَّم', cancelled: 'ملغى' };
+  function money(c, cur) { return (Number(c || 0) / 100).toLocaleString('ar-u-nu-latn', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + (cur || ''); }
+  P.store = function (v) {
+    v.appendChild(card('ملاحظة', el('p', { class: 'muted', text: 'هذا المتجر لا يستقبل مدفوعات ولا بيانات بطاقات. المستخدم يرسل «طلباً» وأنت تتواصل معه وتؤكد الاستلام يدوياً. ربط بوابة دفع لا يتم إلا بموافقتك الصريحة. المنتجات تظهر للزوار فقط بعد تفعيلها.' })));
+    var pbox = el('div'), obox = el('div'), fbox = el('div'); v.appendChild(fbox); v.appendChild(pbox); v.appendChild(obox);
+    var msg = el('p', { class: 'small', role: 'status' });
+    function form(p) {
+      p = p || {}; clear(fbox);
+      var f = { title: el('input', { type: 'text', maxlength: '160', value: p.title || '', 'aria-label': 'العنوان' }),
+        kind: el('select', { 'aria-label': 'النوع' }, [['course', 'دورة'], ['book', 'كتاب'], ['bundle', 'باقة'], ['other', 'آخر']].map(function (k) { var o = el('option', { value: k[0], text: k[1] }); if (p.kind === k[0]) o.selected = true; return o; })),
+        desc: el('textarea', { rows: '3', maxlength: '2000', 'aria-label': 'الوصف' }), price: el('input', { type: 'number', min: '0', step: '0.01', value: p.price_cents != null ? p.price_cents / 100 : '', dir: 'ltr', 'aria-label': 'السعر' }),
+        cur: el('input', { type: 'text', maxlength: '3', value: p.currency || 'USD', dir: 'ltr', 'aria-label': 'العملة' }), disc: el('input', { type: 'number', min: '0', max: '90', value: p.discount_percent || 0, dir: 'ltr', 'aria-label': 'نسبة الخصم' }),
+        ends: el('input', { type: 'date', value: p.offer_ends ? String(p.offer_ends).slice(0, 10) : '', dir: 'ltr', 'aria-label': 'نهاية العرض' }),
+        site: el('select', { 'aria-label': 'الموقع المرتبط' }, [['', 'بدون'], ['main', 'الرئيسي'], ['english', 'الإنجليزية'], ['german', 'الألمانية'], ['spanish', 'الإسبانية'], ['translate', 'الترجمة']].map(function (k) { var o = el('option', { value: k[0], text: k[1] }); if ((p.site_id || '') === k[0]) o.selected = true; return o; })),
+        act: el('input', { type: 'checkbox' }) };
+      f.desc.value = p.description || ''; f.act.checked = !!p.active;
+      function row(l, n) { return el('label', null, [l, n]); }
+      var save = el('button', { class: 'btn gold', type: 'button', text: p.id ? 'حفظ التعديل' : 'إضافة المنتج', onclick: function () {
+        var pr = Math.round(parseFloat(f.price.value) * 100);
+        if (!f.title.value.trim() || isNaN(pr) || pr < 0) { msg.textContent = 'أدخل عنواناً وسعراً صحيحاً.'; return; }
+        var o = { title: f.title.value.trim(), kind: f.kind.value, description: f.desc.value, price_cents: pr, currency: (f.cur.value || 'USD').toUpperCase(), discount_percent: parseInt(f.disc.value || '0', 10), offer_ends: f.ends.value ? f.ends.value + 'T23:59:59Z' : '', site_id: f.site.value, active: f.act.checked };
+        if (p.id) o.id = p.id; msg.textContent = 'جارٍ الحفظ…';
+        rpc('admin_store_product_upsert', { p: o }).then(function () { msg.textContent = 'تم الحفظ.'; clear(fbox); loadP(); }, function (e) { msg.textContent = 'تعذّر الحفظ: تحقق من القيم (العملة 3 أحرف، الخصم 0–90).'; });
+      } });
+      fbox.appendChild(card(p.id ? 'تعديل منتج' : 'إضافة منتج', [row('العنوان', f.title), row('النوع', f.kind), row('الوصف', f.desc), row('السعر', f.price), row('العملة (مثل USD)', f.cur), row('نسبة الخصم %', f.disc), row('نهاية العرض (اختياري)', f.ends), row('الموقع المرتبط', f.site),
+        el('label', null, [f.act, ' ظاهر للزوار']), el('div', { class: 'row' }, [save, p.id ? el('button', { class: 'btn ghost', type: 'button', text: 'إلغاء', onclick: function () { clear(fbox); form(); } }) : null]), msg]), 'new');
+    }
+    function loadP() {
+      load(pbox, function () { return rpc('admin_store_products'); }, function (list) {
+        pbox.appendChild(card('المنتجات (' + num(list.length) + ')', list.length ? table(['العنوان', 'النوع', 'السعر', 'الخصم', 'الحالة', ''], list.map(function (p) {
+          return [p.title, p.kind, money(p.price_cents, p.currency), p.discount_percent ? p.discount_percent + '%' : '—', p.active ? 'ظاهر' : 'مخفي',
+            el('span', { class: 'row' }, [el('button', { class: 'btn ghost', type: 'button', text: 'تعديل', onclick: function () { form(p); window.scrollTo(0, 0); } }),
+              el('button', { class: 'btn ghost', type: 'button', text: 'حذف', onclick: function () { if (confirm('حذف «' + p.title + '» نهائياً؟ الطلبات السابقة تحتفظ بنسخة منه.')) rpc('admin_store_product_delete', { p_id: p.id }).then(loadP); } })])];
+        })) : empty('لا توجد منتجات بعد. أضف أول منتج من النموذج أعلاه. لن يظهر للزوار قبل تفعيله.')));
+      });
+    }
+    function invoice(o) {
+      rpc('admin_store_invoice', { p_id: o.id }).then(function (i) {
+        var lines = (i.lines || []).map(function (l) { return l.title + ' × ' + l.qty + ' = ' + money(l.unit_cents * l.qty, i.currency); });
+        var txt = ['فاتورة رقم ' + i.number, 'التاريخ: ' + fmtDate(i.date), 'العميل: ' + (i.customer_email || '—'), 'الحالة: ' + (ORD[i.status] || i.status), ''].concat(lines, ['', 'الإجمالي: ' + money(i.total_cents, i.currency), '', i.note]).join('\n');
+        var ta = el('textarea', { rows: '12', readonly: 'readonly', dir: 'rtl', 'aria-label': 'الفاتورة' }); ta.value = txt;
+        var box = el('div', null, [ta, el('button', { class: 'btn ghost', type: 'button', text: 'نسخ', onclick: function () { ta.select(); try { document.execCommand('copy'); } catch (e) {} } })]);
+        clear(fbox); fbox.appendChild(card('الفاتورة ' + i.number, box, 'new')); window.scrollTo(0, 0);
+      });
+    }
+    function loadO() {
+      load(obox, function () { return rpc('admin_store_orders', {}); }, function (list) {
+        obox.appendChild(card('الطلبات (' + num(list.length) + ')', list.length ? table(['الرقم', 'العميل', 'الإجمالي', 'الحالة', 'التاريخ', ''], list.map(function (o) {
+          var sel = el('select', { 'aria-label': 'الحالة' }, Object.keys(ORD).map(function (k) { var op = el('option', { value: k, text: ORD[k] }); if (o.status === k) op.selected = true; return op; }));
+          sel.addEventListener('change', function () { rpc('admin_store_order_set', { p_id: o.id, p_status: sel.value, p_admin_note: null }).then(function () { loadO(); }); });
+          return [o.number, o.email || '—', money(o.total_cents, o.currency), sel, fmtDate(o.created_at), el('button', { class: 'btn ghost', type: 'button', text: 'فاتورة', onclick: function () { invoice(o); } })];
+        })) : empty('لا توجد طلبات بعد.')));
+      });
+    }
+    form(); loadP(); loadO();
+  };
+
   /* ---------- router ---------- */
-  var TITLES = { overview: 'نظرة عامة', users: 'المستخدمون', user: 'ملف المستخدم', sites: 'المواقع الخمسة', site: 'تفاصيل الموقع', analytics: 'التحليلات', alerts: 'التنبيهات والأخطاء', devices: 'الأجهزة والاستخدام', settings: 'الخصوصية والإعدادات', notices: 'إشعارات للزوار', inbox: 'رسائل المستخدمين', account: 'حسابي وكلمة المرور', guide: 'دليل الاستخدام' };
+  var TITLES = { store: 'المتجر والطلبات', overview: 'نظرة عامة', users: 'المستخدمون', user: 'ملف المستخدم', sites: 'المواقع الخمسة', site: 'تفاصيل الموقع', analytics: 'التحليلات', alerts: 'التنبيهات والأخطاء', devices: 'الأجهزة والاستخدام', settings: 'الخصوصية والإعدادات', notices: 'إشعارات للزوار', inbox: 'رسائل المستخدمين', account: 'حسابي وكلمة المرور', guide: 'دليل الاستخدام' };
   function route() {
     if (!view) return;
     var h = (location.hash || '#/overview').replace(/^#\/?/, ''), parts = h.split('/'), name = parts[0] || 'overview', arg = parts[1] ? decodeURIComponent(parts[1]) : '';
